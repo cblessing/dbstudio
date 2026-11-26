@@ -9,7 +9,7 @@ This guide documents all testing layers, isolation practices, and step-by-step p
 | **1. Static Analysis** | `npm run lint` | TypeScript strict type-checking (`tsc --noEmit`) + ESLint (complexity `<= 10`, file length `< 500` lines) | No |
 | **2. Unit & Component Logic** | `npm test` | Fast deterministic tests for SQL dialect translation, pagination, EXPLAIN parsers, connection URI/profile sanitization, export helpers, and extension activation/persistence | No |
 | **3. Live DB Integration** | `npm run test:integration` | Real `LiveConnectionService` tests against local Podman DB containers + SSH bastion + embedded SQLite (connect, schema introspection, queries, `EXPLAIN`, DDL round-trip) | Podman containers (`compose.yaml`) — auto-skips stopped containers unless `INTEGRATION_STRICT=1` |
-| **4. Webview UI E2E** *(Phase 2)* | `npm run test:ui` *(planned)* | Playwright headless Chromium tests exercising every button, modal, context menu, inline edit, search/sort/pagination, export, Table Designer, ER Diagram, and VS Code themes | No (runs against local Vite preview) |
+| **4. Webview UI E2E** | `npm run test:ui` | Playwright headless Chromium tests exercising connection creation/deletion, confirmation dialogs, SQL Console execute/format/EXPLAIN/error handling, Data Grid search/sort/copy/CSV export, and VS Code Dark/Light/High-Contrast themes | No (runs against local `vite preview`) |
 | **5. Isolated VS Code Host E2E** *(Phase 3)* | `npm run test:vscode` *(planned)* | `@vscode/test-electron` running in a disposable `--user-data-dir` and `--extensions-dir` to test `.vsix` activation, `globalState`/`SecretStorage` restart persistence, commands, and `saveFile` | Downloads disposable VS Code binary into `.vscode-test/` |
 
 ---
