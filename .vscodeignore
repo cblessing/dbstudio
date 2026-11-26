@@ -18,6 +18,8 @@ index.html
 .certs/**
 bun.lock
 AGENTS.md
+TESTING.md
+tests/**
 eslint.config.js
 compose.yaml
 podman-connections.json
