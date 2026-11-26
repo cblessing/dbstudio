@@ -5,7 +5,7 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['dist/**', 'out/**', 'node_modules/**', 'public/**', 'scripts/**'],
+    ignores: ['dist/**', 'out/**', 'node_modules/**', 'public/**', 'scripts/**', '.vscode-test/**', 'test-results/**', 'playwright-report/**'],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -37,6 +37,27 @@ export default tseslint.config(
     rules: {
       complexity: 'off',
       'max-lines': 'off',
+    },
+  },
+  {
+    files: ['tests/**/*.{ts,mjs,cjs}'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: {
+        ...globals.node,
+      },
+    },
+  },
+  {
+    files: ['tests/**/*.cjs'],
+    languageOptions: {
+      sourceType: 'commonjs',
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   }
 );

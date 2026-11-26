@@ -198,12 +198,13 @@ function attachPanelDisposeListener(
   reuseKey: string | undefined,
   disposables: vscode.Disposable[]
 ): void {
+  const webview = panel.webview;
   panel.onDidDispose(
     () => {
       if (reuseKey) {
         stateStore.deleteReusablePanel(reuseKey);
       }
-      stateStore.unregisterWebview(panel.webview);
+      stateStore.unregisterWebview(webview);
       while (disposables.length) {
         const d = disposables.pop();
         if (d) d.dispose();
@@ -275,16 +276,17 @@ class DatabaseStudioSidebarProvider implements vscode.WebviewViewProvider {
       ],
     };
 
-    stateStore.registerWebview(webviewView.webview);
-    registerWebviewMessageHandler(webviewView.webview, this._extensionUri);
-    webviewView.webview.html = getWebviewHtml(
-      webviewView.webview,
+    const webview = webviewView.webview;
+    stateStore.registerWebview(webview);
+    registerWebviewMessageHandler(webview, this._extensionUri);
+    webview.html = getWebviewHtml(
+      webview,
       this._extensionUri,
       'sidebar'
     );
 
     webviewView.onDidDispose(() => {
-      stateStore.unregisterWebview(webviewView.webview);
+      stateStore.unregisterWebview(webview);
     });
   }
 }

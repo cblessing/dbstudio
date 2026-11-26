@@ -9,8 +9,8 @@ This guide documents all testing layers, isolation practices, and step-by-step p
 | **1. Static Analysis** | `npm run lint` | TypeScript strict type-checking (`tsc --noEmit`) + ESLint (complexity `<= 10`, file length `< 500` lines) | No |
 | **2. Unit & Component Logic** | `npm test` | Fast deterministic tests for SQL dialect translation, pagination, EXPLAIN parsers, connection URI/profile sanitization, export helpers, and extension activation/persistence | No |
 | **3. Live DB Integration** | `npm run test:integration` | Real `LiveConnectionService` tests against local Podman DB containers + SSH bastion + embedded SQLite (connect, schema introspection, queries, `EXPLAIN`, DDL round-trip) | Podman containers (`compose.yaml`) — auto-skips stopped containers unless `INTEGRATION_STRICT=1` |
-| **4. Webview UI E2E** | `npm run test:ui` | Playwright headless Chromium tests exercising connection creation/deletion, confirmation dialogs, SQL Console execute/format/EXPLAIN/error handling, Data Grid search/sort/copy/CSV export, and VS Code Dark/Light/High-Contrast themes | No (runs against local `vite preview`) |
-| **5. Isolated VS Code Host E2E** *(Phase 3)* | `npm run test:vscode` *(planned)* | `@vscode/test-electron` running in a disposable `--user-data-dir` and `--extensions-dir` to test `.vsix` activation, `globalState`/`SecretStorage` restart persistence, commands, and `saveFile` | Downloads disposable VS Code binary into `.vscode-test/` |
+| **4. Webview UI E2E** | `npm run test:ui` | Playwright headless Chromium tests exercising connection creation/deletion, confirmation dialogs, SQL Console execute/format/EXPLAIN/error handling, Data Grid search/sort/copy/CSV export, ER Diagram, and VS Code Dark/Light/High-Contrast themes | No (runs against local `vite preview`) |
+| **5. Isolated VS Code Host E2E** | `npm run test:vscode` | `@vscode/test-electron` running in a disposable `--user-data-dir` and `--extensions-dir` to test real VS Code activation, command registration, Webview panel opening, and `vscode.workspace.fs` file export round-trip | Downloads disposable VS Code binary into `.vscode-test/` (cached after first run) |
 
 ---
 
@@ -61,6 +61,30 @@ podman compose up -d postgres mariadb redis
 4. **Live `EXPLAIN`**: Runs `{ explain: true }` on PostgreSQL, MySQL, MariaDB, and ClickHouse and verifies execution plan steps are parsed.
 5. **DDL & DML Round-Trip**: Creates a temporary table `dbstudio_it_smoke`, inserts a row, queries it back, and drops the table in `finally`.
 6. **Cleanup**: Deletes the connection and verifies credentials are removed.
+
+---
+
+## Running Layer 4: Webview UI E2E Tests (Playwright)
+
+```powershell
+# First time only (downloads headless Chromium):
+npx playwright install chromium
+
+# Run full UI E2E regression suite:
+npm run test:ui
+```
+
+Playwright automatically starts `vite preview` on `127.0.0.1:4173`, runs all specs in `tests/ui/`, and saves screenshots/traces to `test-results/` on failure.
+
+---
+
+## Running Layer 5: Isolated VS Code Extension Host E2E Tests
+
+```powershell
+npm run test:vscode
+```
+
+`tests/vscode/runTest.mjs` uses `@vscode/test-electron` to download a standalone VS Code binary into `.vscode-test/` (cached after the first run) and launches it with disposable `--user-data-dir`, `--extensions-dir`, and `--disable-extensions` flags. Your personal VS Code settings, extensions, `globalState`, and `SecretStorage` are never touched, and the temporary profile directory is deleted after each run.
 
 ---
 
