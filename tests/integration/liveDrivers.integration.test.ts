@@ -3,9 +3,28 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { LiveConnectionService, SecretStoreLike } from '../../src-extension/drivers/connectionService';
-import { LiveDriverType, LiveSshConfig } from '../../src-extension/drivers/types';
+import { createRequire } from 'node:module';
+import type { LiveConnectionService, SecretStoreLike } from '../../src-extension/drivers/connectionService';
+import type { LiveDriverType, LiveSshConfig } from '../../src-extension/drivers/types';
 import { databaseManager } from '../../src/engine/databaseManager';
+
+function loadBundledConnectionServiceClass(): new (secrets: SecretStoreLike) => LiveConnectionService {
+  const req = createRequire(import.meta.url);
+  const CjsModule = req('node:module');
+  const origLoad = CjsModule._load;
+  CjsModule._load = function (request: string, parent: unknown, isMain: boolean) {
+    if (request === 'vscode') return {};
+    return origLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const extPath = path.resolve(process.cwd(), 'out/extension.js');
+    delete req.cache[extPath];
+    const ext = req(extPath);
+    return ext.LiveConnectionService;
+  } finally {
+    CjsModule._load = origLoad;
+  }
+}
 
 interface PodmanProfile {
   name: string;
@@ -131,7 +150,7 @@ async function runSingleProfileSuite(
   password: string
 ): Promise<void> {
   const connId = `it_${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-  await service.saveConnection(
+  const savedConfig = await service.saveConnection(
     {
       id: connId,
       type: profile.type,
@@ -147,7 +166,7 @@ async function runSingleProfileSuite(
   );
 
   try {
-    const testRes = await service.testConnection(connId);
+    const testRes = await service.testConnection(savedConfig);
     assert.equal(testRes.success, true, `testConnection failed for ${profile.name}: ${testRes.message}`);
 
     const schema = await service.introspectSchema(connId);
@@ -192,7 +211,8 @@ test('embedded SQLite supports full query, pagination, EXPLAIN, and binary round
 test('live database drivers pass integration checks against running Podman containers', async (t) => {
   const password = loadDevPassword();
   const profiles = loadPodmanProfiles();
-  const service = new LiveConnectionService(createMemorySecrets());
+  const BundledLiveConnectionService = loadBundledConnectionServiceClass();
+  const service = new BundledLiveConnectionService(createMemorySecrets());
 
   for (const profile of profiles) {
     await t.test(profile.name, async (st) => {
