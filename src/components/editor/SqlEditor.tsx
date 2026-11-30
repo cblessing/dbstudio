@@ -72,6 +72,11 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   const splitContainerRef = useRef<HTMLDivElement>(null);
   const completionListRef = useRef<HTMLDivElement>(null);
   const activeRunIdRef = useRef<number>(0);
+  const onExecuteQueryRef = useRef(onExecuteQuery);
+
+  useEffect(() => {
+    onExecuteQueryRef.current = onExecuteQuery;
+  }, [onExecuteQuery]);
 
   const currentConnection = resolveCurrentConnection(connections, connectionId, connectionName);
 
@@ -231,13 +236,15 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   }, [isDraggingSplitter]);
 
   useEffect(() => {
-    if (!initialQuery || !/^\s*SELECT\b/i.test(initialQuery)) return;
+    const trimmedInitial = initialQuery.trim();
+    if (!trimmedInitial || !/^SELECT\b/i.test(trimmedInitial)) return;
     let cancelled = false;
     const runId = ++activeRunIdRef.current;
 
     (async () => {
+      setIsExecuting(true);
       try {
-        const res = await onExecuteQuery(initialQuery.trim());
+        const res = await onExecuteQueryRef.current(trimmedInitial);
         if (cancelled || activeRunIdRef.current !== runId) return;
         setResult(res);
         setActiveBottomTab(res.error ? 'messages' : 'grid');
@@ -253,13 +260,17 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
           error: err instanceof Error ? err.message : String(err),
         });
         setActiveBottomTab('messages');
+      } finally {
+        if (!cancelled && activeRunIdRef.current === runId) {
+          setIsExecuting(false);
+        }
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [initialQuery, onExecuteQuery]);
+  }, [initialQuery]);
 
   const moveCompletionSelection = (step: number, total: number) => {
     setSelectedCompletionIdx((prev) => {

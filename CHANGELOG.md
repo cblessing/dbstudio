@@ -2,6 +2,13 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.1.1] - Pre-Release
+
+### Fixed
+- **SQL Console View Query Freeze (#6)**: Fixed an infinite auto-execute loop in `SqlEditor` when opening views or tables via `SELECT * FROM ...` that caused VS Code to become unresponsive, and aligned auto-execute loading/Stop state with manual execution.
+- **Table Details Redundant Refetch**: Stabilized `TableDetailsView` data loading using a callback ref and added proper loading state on initial open.
+- **Webview Panel Disposal**: Fixed an unhandled `Error: Webview is disposed` error when closing SQL Console or ER Diagram editor tabs.
+
 ## [1.1.0] - Pre-Release
 
 ### Fixed

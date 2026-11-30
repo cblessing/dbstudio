@@ -105,6 +105,55 @@ test.describe('Database Studio Webview UI Regression', () => {
     await expect(page.getByText('customers').first()).toBeVisible();
   });
 
+  test('right-clicks a View, runs SELECT * FROM view, and exports results without hanging', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await createSqliteConnection(page, 'View Export SQLite');
+
+    // Expand connection -> Views folder -> right-click first view -> SELECT * FROM ...
+    await page.getByText('View Export SQLite').first().click();
+    await page.getByText('Views', { exact: true }).click();
+
+    // Right-click the first view
+    const firstView = page.locator('[title^="Click to query view"]').first();
+    await expect(firstView).toBeVisible();
+    await firstView.click({ button: 'right' });
+
+    const selectMenuItem = page.getByRole('menuitem', { name: /^SELECT \* FROM /i }).or(
+      page.getByText(/^SELECT \* FROM /i)
+    ).first();
+    await expect(selectMenuItem).toBeVisible();
+    await selectMenuItem.click();
+
+    // Execute the generated SELECT * FROM <view> query
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    await expect(page.locator('table tbody tr').first()).toBeVisible();
+
+    // Click Export button and verify dropdown opens immediately and exports all 4 formats
+    const exportBtn = page.getByRole('button', { name: 'Export Data' });
+    await exportBtn.click();
+    await expect(page.getByRole('button', { name: /Export to CSV/i })).toBeVisible();
+
+    for (const [label, ext] of [
+      [/Export to CSV/i, /\.csv$/],
+      [/Export to JSON/i, /\.json$/],
+      [/Export SQL INSERT/i, /\.sql$/],
+      [/Export Markdown Table/i, /\.md$/],
+    ] as const) {
+      if (!(await page.getByRole('button', { name: label }).isVisible())) {
+        await exportBtn.click();
+      }
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByRole('button', { name: label }).click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toMatch(ext);
+    }
+
+    expect(errors).toEqual([]);
+  });
+
   test('renders cleanly across VS Code Dark, Light, and High Contrast theme classes', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));

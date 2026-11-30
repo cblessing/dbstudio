@@ -172,11 +172,16 @@ export const TableDetailsView: React.FC<TableDetailsViewProps> = ({
   const [gridData, setGridData] = useState<QueryResult | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [copiedDdl, setCopiedDdl] = useState(false);
+  const onFetchTableDataRef = React.useRef(onFetchTableData);
+
+  useEffect(() => {
+    onFetchTableDataRef.current = onFetchTableData;
+  }, [onFetchTableData]);
 
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const res = await onFetchTableData(table.name, 0);
+      const res = await onFetchTableDataRef.current(table.name, 0);
       setGridData(res);
     } catch (e) {
       console.error(e);
@@ -187,24 +192,27 @@ export const TableDetailsView: React.FC<TableDetailsViewProps> = ({
 
   const handleLoadMoreData = async () => {
     if (!gridData?.hasMore || gridData.nextOffset === undefined) return;
-    const nextRes = await onFetchTableData(table.name, gridData.nextOffset);
+    const nextRes = await onFetchTableDataRef.current(table.name, gridData.nextOffset);
     setGridData((prev) => mergePaginatedResults(prev, nextRes));
   };
 
   useEffect(() => {
     let active = true;
     (async () => {
+      setIsLoading(true);
       try {
-        const res = await onFetchTableData(table.name, 0);
+        const res = await onFetchTableDataRef.current(table.name, 0);
         if (active) setGridData(res);
       } catch (e) {
         console.error(e);
+      } finally {
+        if (active) setIsLoading(false);
       }
     })();
     return () => {
       active = false;
     };
-  }, [table.name, onFetchTableData]);
+  }, [table.name]);
 
   const copyDdl = () => {
     if (table.ddl) {
