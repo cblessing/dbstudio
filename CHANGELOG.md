@@ -2,6 +2,14 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.3.0] - Pre-Release
+
+### Added
+- **DBeaver-Style Staged Data Grid Editing (#7)**:
+  - Removed **Add Row**, **Delete**, and **Copy** from the top results toolbar (keeping Search, Refresh, and Export; copy remains available via right-click cell/row context menu).
+  - Added **Save**, **Cancel**, **Edit Cell**, **Add Row**, **Duplicate Row**, and **Delete Row** controls to the bottom status/action bar — disabled by default until a cell is selected in an editable grid (`TableDetailsView` or single-table `SELECT` queries in SQL Console).
+  - Staged inline cell edits, schema-default/auto-increment **Add Row**, auto-increment-aware **Duplicate Row**, and **Delete Row** locally with visual indicators and an unsaved change counter before committing on **Save** (with error surfacing & automatic table refresh) or discarding on **Cancel**.
+
 ## [1.2.0] - Stable Release
 
 Promotes all verified fixes and hardening from the `1.1.x` pre-release channel after completing the full 45-point v1 functional regression suite (#4).
