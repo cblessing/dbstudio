@@ -16,9 +16,9 @@ import {
 interface TableDetailsViewProps {
   table: TableDefinition;
   onFetchTableData: (tableName: string, offset?: number) => Promise<QueryResult>;
-  onUpdateRow?: (rowIndex: number, colName: string, newValue: any) => void;
-  onAddRow?: (newRow: Record<string, any>) => void;
-  onDeleteRow?: (rowIndex: number) => void;
+  onUpdateRow?: (rowIndex: number, colName: string, newValue: any, row?: Record<string, any>) => Promise<void> | void;
+  onAddRow?: (newRow: Record<string, any>) => Promise<void> | void;
+  onDeleteRow?: (rowIndex: number, row?: Record<string, any>) => Promise<void> | void;
 }
 
 function TableColumnsPanel({ table }: { table: TableDefinition }) {
@@ -252,9 +252,30 @@ export const TableDetailsView: React.FC<TableDetailsViewProps> = ({
         hasMore={gridData.hasMore}
         onLoadMore={handleLoadMoreData}
         onRefresh={loadData}
-        onUpdateRow={onUpdateRow}
-        onAddRow={onAddRow}
-        onDeleteRow={onDeleteRow}
+        onUpdateRow={
+          onUpdateRow
+            ? async (rowIdx, col, val, row) => {
+                await onUpdateRow(rowIdx, col, val, row);
+                await loadData();
+              }
+            : undefined
+        }
+        onAddRow={
+          onAddRow
+            ? async (newRow) => {
+                await onAddRow(newRow);
+                await loadData();
+              }
+            : undefined
+        }
+        onDeleteRow={
+          onDeleteRow
+            ? async (rowIdx, row) => {
+                await onDeleteRow(rowIdx, row);
+                await loadData();
+              }
+            : undefined
+        }
       />
     );
   };

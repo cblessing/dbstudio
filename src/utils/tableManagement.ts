@@ -1,4 +1,6 @@
 import { ColumnDefinition, DatabaseType } from '../types/database';
+import { formatSqlValue } from './exportData';
+import { quoteDialectIdentifier } from './navigatorObjects';
 
 export const COMMON_COLUMN_TYPES = [
   'INTEGER',
@@ -257,4 +259,61 @@ export function generateCreateProcedureTemplateSql(
     return `CREATE PROCEDURE \`${safeSchema}\`.\`new_procedure\`()\nBEGIN\n  -- Add statements here\nEND;\n`;
   }
   return `-- Create procedure template\nCREATE PROCEDURE new_procedure()\nBEGIN\n  -- Add statements here\nEND;\n`;
+}
+
+export function buildRowWhereClause(
+  tableName: string,
+  columns: ColumnDefinition[],
+  dialect: DatabaseType,
+  rowIndex: number,
+  row?: Record<string, any>
+): string {
+  const pkCol = columns.find((c) => c.primaryKey)?.name ?? 'id';
+  const quotedPk = quoteDialectIdentifier(pkCol, dialect);
+  if (row && row[pkCol] !== undefined) {
+    return `${quotedPk} = ${formatSqlValue(row[pkCol])}`;
+  }
+  const tbl = quoteDialectIdentifier(tableName, dialect);
+  const off = Math.max(0, Math.floor(rowIndex));
+  return `${quotedPk} = (SELECT ${quotedPk} FROM ${tbl} ORDER BY ${quotedPk} LIMIT 1 OFFSET ${off})`;
+}
+
+export function buildUpdateRowSql(
+  tableName: string,
+  columns: ColumnDefinition[],
+  dialect: DatabaseType,
+  rowIndex: number,
+  colName: string,
+  newValue: any,
+  row?: Record<string, any>
+): string {
+  const tbl = quoteDialectIdentifier(tableName, dialect);
+  const col = quoteDialectIdentifier(colName, dialect);
+  const whereClause = buildRowWhereClause(tableName, columns, dialect, rowIndex, row);
+  return `UPDATE ${tbl} SET ${col} = ${formatSqlValue(newValue)} WHERE ${whereClause};`;
+}
+
+export function buildInsertRowSql(
+  tableName: string,
+  dialect: DatabaseType,
+  newRow: Record<string, any>
+): string | null {
+  const cols = Object.keys(newRow).filter((k) => newRow[k] !== '');
+  if (cols.length === 0) return null;
+  const tbl = quoteDialectIdentifier(tableName, dialect);
+  const colList = cols.map((k) => quoteDialectIdentifier(k, dialect)).join(', ');
+  const vals = cols.map((k) => formatSqlValue(newRow[k])).join(', ');
+  return `INSERT INTO ${tbl} (${colList}) VALUES (${vals});`;
+}
+
+export function buildDeleteRowSql(
+  tableName: string,
+  columns: ColumnDefinition[],
+  dialect: DatabaseType,
+  rowIndex: number,
+  row?: Record<string, any>
+): string {
+  const tbl = quoteDialectIdentifier(tableName, dialect);
+  const whereClause = buildRowWhereClause(tableName, columns, dialect, rowIndex, row);
+  return `DELETE FROM ${tbl} WHERE ${whereClause};`;
 }

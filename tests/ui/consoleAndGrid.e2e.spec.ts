@@ -79,4 +79,52 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
 
     expect(errors).toEqual([]);
   });
+
+  test('keeps SQL Console results grid read-only (no dead inline edit, Add Row, or Duplicate Row)', async ({ page }) => {
+    await page.goto('/');
+    await createEmbeddedConnection(page, 'SQLite', 'ReadOnly Console SQLite');
+
+    const sqlInput = page.getByRole('textbox', { name: 'SQL Editor' });
+    await sqlInput.fill('SELECT id, email FROM customers LIMIT 3;');
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    await expect(page.locator('table tbody tr').first()).toBeVisible();
+
+    // Toolbar should not expose Add Row on read-only SQL Console results
+    await expect(page.getByRole('button', { name: 'Add Row' })).toHaveCount(0);
+
+    // Double-clicking a cell in read-only SQL Console results should not open an inline input
+    const firstEmailCell = page.locator('table tbody tr').first().locator('td').nth(2);
+    await firstEmailCell.dblclick();
+    await expect(firstEmailCell.locator('input')).toHaveCount(0);
+
+    // Right-clicking a row in read-only SQL Console results should not show Duplicate Row
+    await firstEmailCell.click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: /Duplicate Row/i })).toHaveCount(0);
+  });
+
+  test('persists and immediately renders inline cell edit and Duplicate Row in Table View Data', async ({ page }) => {
+    await page.goto('/');
+    await createEmbeddedConnection(page, 'SQLite', 'Editable Table SQLite');
+
+    // Open reviews table in TableDetailsView (no UNIQUE constraint blocking Duplicate Row)
+    await page.getByText('Editable Table SQLite').first().click();
+    await page.getByText('reviews', { exact: true }).first().click();
+    const rows = page.locator('table tbody tr');
+    await expect(rows.first()).toBeVisible();
+    const initialRowCount = await rows.count();
+
+    // Inline double-click edit on first row's comment column (cell index 5) -> press Enter -> updates immediately
+    const firstCommentCell = rows.first().locator('td').nth(5);
+    await firstCommentCell.dblclick();
+    const cellInput = firstCommentCell.locator('input');
+    await expect(cellInput).toBeVisible();
+    await cellInput.fill('Updated via Playwright inline edit');
+    await cellInput.press('Enter');
+    await expect(rows.first().locator('td').nth(5)).toContainText('Updated via Playwright inline edit');
+
+    // Right-click first row -> Duplicate Row -> row count increases immediately
+    await rows.first().locator('td').nth(1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Duplicate Row/i }).click();
+    await expect(rows).toHaveCount(initialRowCount + 1);
+  });
 });

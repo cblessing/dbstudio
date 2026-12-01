@@ -34,7 +34,7 @@ export function DataGridToolbar({
   filteredCount: number;
   totalCount: number;
   onRefresh?: () => void;
-  onStartAddRow: () => void;
+  onStartAddRow?: () => void;
   canDeleteSelected: boolean;
   onDeleteSelected: () => void;
   onCopyTsv: () => void;
@@ -77,15 +77,17 @@ export function DataGridToolbar({
           </button>
         )}
 
-        <button
-          onClick={onStartAddRow}
-          className="flex items-center gap-1 px-2 py-1 bg-[#007acc] hover:bg-[#0062a3] text-white rounded transition-colors"
-          title="Add New Row"
-          aria-label="Add Row"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Row</span>
-        </button>
+        {onStartAddRow && (
+          <button
+            onClick={onStartAddRow}
+            className="flex items-center gap-1 px-2 py-1 bg-[#007acc] hover:bg-[#0062a3] text-white rounded transition-colors"
+            title="Add New Row"
+            aria-label="Add Row"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Row</span>
+          </button>
+        )}
 
         {canDeleteSelected && (
           <button

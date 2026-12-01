@@ -14,9 +14,9 @@ import { DatabaseNavigator } from './components/database/DatabaseNavigator';
 import { SqlEditor } from './components/editor/SqlEditor';
 import { TableDetailsView } from './components/views/TableDetailsView';
 import { ERDiagramViewer } from './components/diagram/ERDiagramViewer';
-import { generateDropTableSql, generateTruncateTableSql, generateDropColumnSql } from './utils/tableManagement';
-import { downloadFile, formatSqlValue, postVsCodeMessage } from './utils/exportData';
-import { buildLiveTableFetchSql, quoteDialectIdentifier } from './utils/navigatorObjects';
+import { generateDropTableSql, generateTruncateTableSql, generateDropColumnSql, buildUpdateRowSql, buildInsertRowSql, buildDeleteRowSql } from './utils/tableManagement';
+import { downloadFile, postVsCodeMessage } from './utils/exportData';
+import { buildLiveTableFetchSql } from './utils/navigatorObjects';
 import { executeLiveQuery, isNetworkDatabaseType } from './utils/liveBridge';
 import { useConnectionActions } from './hooks/useConnectionActions';
 import {
@@ -207,27 +207,16 @@ export default function App() {
   const getActiveTableName = () => (activeTab.tableName ? activeTab.tableName : 'customers');
   const activeDialect = resolveDialect(tabConnection, activeConnection);
 
-  const handleUpdateRow = async (rowIndex: number, colName: string, newValue: any) => {
-    const tbl = quoteDialectIdentifier(getActiveTableName(), activeDialect);
-    const col = quoteDialectIdentifier(colName, activeDialect);
-    const off = Math.max(0, Math.floor(rowIndex));
-    await handleExecuteQuery(`UPDATE ${tbl} SET ${col} = ${formatSqlValue(newValue)} WHERE id = (SELECT id FROM ${tbl} LIMIT 1 OFFSET ${off});`);
-  };
+  const handleUpdateRow = (rowIndex: number, colName: string, newValue: any, row?: Record<string, any>) =>
+    handleExecuteQuery(buildUpdateRowSql(getActiveTableName(), currentTableDef.columns, activeDialect, rowIndex, colName, newValue, row)).then(() => {});
 
   const handleAddRow = async (newRow: Record<string, any>) => {
-    const tbl = quoteDialectIdentifier(getActiveTableName(), activeDialect);
-    const cols = Object.keys(newRow).filter((k) => newRow[k] !== '');
-    if (cols.length === 0) return;
-    const colList = cols.map((k) => quoteDialectIdentifier(k, activeDialect)).join(', ');
-    const vals = cols.map((k) => formatSqlValue(newRow[k])).join(', ');
-    await handleExecuteQuery(`INSERT INTO ${tbl} (${colList}) VALUES (${vals});`);
+    const sql = buildInsertRowSql(getActiveTableName(), activeDialect, newRow);
+    if (sql) await handleExecuteQuery(sql);
   };
 
-  const handleDeleteRow = async (rowIndex: number) => {
-    const tbl = quoteDialectIdentifier(getActiveTableName(), activeDialect);
-    const off = Math.max(0, Math.floor(rowIndex));
-    await handleExecuteQuery(`DELETE FROM ${tbl} WHERE id = (SELECT id FROM ${tbl} LIMIT 1 OFFSET ${off});`);
-  };
+  const handleDeleteRow = (rowIndex: number, row?: Record<string, any>) =>
+    handleExecuteQuery(buildDeleteRowSql(getActiveTableName(), currentTableDef.columns, activeDialect, rowIndex, row)).then(() => {});
 
   const handleDownloadDatabase = () => {
     if (!activeConnection) return;

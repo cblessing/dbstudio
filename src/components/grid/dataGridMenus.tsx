@@ -141,7 +141,7 @@ export function buildGridRowContextMenuItems({
   columns: string[];
   onCopy: (text: string, msg: string) => void;
   onInspectCell: (col: string, value: any) => void;
-  onDuplicateRow: (row: Record<string, any>) => void;
+  onDuplicateRow?: (row: Record<string, any>) => void;
   onDeleteRow?: (rowIndex: number) => void;
 }): ContextMenuItem[] {
   const cellItems: ContextMenuItem[] = col
@@ -174,6 +174,20 @@ export function buildGridRowContextMenuItems({
       ]
     : [];
 
+  const mutationItems: ContextMenuItem[] = [
+    ...(onDuplicateRow
+      ? [
+          {
+            id: 'duplicate_row',
+            label: 'Duplicate Row',
+            icon: <Plus className="w-3.5 h-3.5 text-emerald-400" />,
+            action: () => onDuplicateRow(row),
+          },
+        ]
+      : []),
+    ...deleteItems,
+  ];
+
   return [
     ...cellItems,
     {
@@ -192,13 +206,8 @@ export function buildGridRowContextMenuItems({
           'Copied row as SQL INSERT'
         ),
     },
-    { id: 'div_row', isDivider: true, label: '' },
-    {
-      id: 'duplicate_row',
-      label: 'Duplicate Row',
-      icon: <Plus className="w-3.5 h-3.5 text-emerald-400" />,
-      action: () => onDuplicateRow(row),
-    },
-    ...deleteItems,
+    ...(mutationItems.length > 0
+      ? [{ id: 'div_row', isDivider: true, label: '' }, ...mutationItems]
+      : []),
   ];
 }

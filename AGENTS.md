@@ -14,11 +14,11 @@ Follow these engineering practices on every change in this repository.
 - **Clean Domain Naming:** Do not leak internal runtime or demo jargon (such as `"wasm"` or `"WebAssembly"`) into UI copy, identifiers, file names, or comments.
 
 ## 3. Shift-Left Testing & Verification
-- **Feature-Scoped Automated & Regression Tests:** For every new feature or bug fix, add automated tests matching the code touched (fast unit tests for utilities, engine logic, and dialect translation, plus targeted integration/regression tests for extension host handlers, IPC/RPC messages, file I/O, and stateful UI flows).
+- **100% Code Coverage Target:** Maintain **100% code coverage** (lines, branches, and functions) across all source modules. Every new feature, bug fix, and code change must include automated tests achieving 100% coverage of the touched code paths (fast unit tests for utilities, engine logic, and dialect translation, plus targeted integration/E2E regression tests for extension host handlers, IPC/RPC messages, file I/O, and stateful UI flows).
 - **Definition of Done:** Before completing any code change, run and verify:
-  1. `npm run lint` (TypeScript type check)
+  1. `npm run lint` (TypeScript type check & ESLint)
   2. `npm run build` (frontend bundle + VS Code extension host compilation)
-  3. `npm test` (full unit test suite)
+  3. `npm test` (full unit test suite) and `npm run test:ui` whenever UI components change (plus `npm run test:vscode` when extension host code changes)
   4. Rebuild `database-studio-vscode-<version>.vsix` whenever extension or UI code changes so the installable package stays up to date.
 
 ## 4. Security & Performance by Design

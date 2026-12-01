@@ -33,9 +33,9 @@ interface DataGridProps {
   hasMore?: boolean;
   onLoadMore?: () => Promise<void> | void;
   onRefresh?: () => void;
-  onUpdateRow?: (rowIndex: number, colName: string, newValue: any) => void;
+  onUpdateRow?: (rowIndex: number, colName: string, newValue: any, row?: Record<string, any>) => void;
   onAddRow?: (newRow: Record<string, any>) => void;
-  onDeleteRow?: (rowIndex: number) => void;
+  onDeleteRow?: (rowIndex: number, row?: Record<string, any>) => void;
 }
 
 function DataGridTable({
@@ -190,6 +190,18 @@ function DataGridTable({
   );
 }
 
+function resolveOptional<T>(enabled: unknown, value: T): T | undefined {
+  return enabled ? value : undefined;
+}
+
+function buildEmptyRowDraft(columns: string[]): Record<string, any> {
+  const draft: Record<string, any> = {};
+  columns.forEach((col) => {
+    draft[col] = '';
+  });
+  return draft;
+}
+
 export const DataGrid: React.FC<DataGridProps> = ({
   columns,
   rows: initialRows,
@@ -224,7 +236,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
   } | null>(null);
 
   const copyToClipboard = (text: string, notificationMessage?: string) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard?.writeText(text).catch(() => {});
     if (notificationMessage) {
       setCopyNotification(notificationMessage);
       setTimeout(() => setCopyNotification(null), 2000);
@@ -274,8 +286,8 @@ export const DataGrid: React.FC<DataGridProps> = ({
       columns,
       onCopy: copyToClipboard,
       onInspectCell: (c, value) => setInspectCell({ col: c, value }),
-      onDuplicateRow: duplicateRowRecord,
-      onDeleteRow,
+      onDuplicateRow: onAddRow ? duplicateRowRecord : undefined,
+      onDeleteRow: onDeleteRow ? (idx) => onDeleteRow(idx, row) : undefined,
     });
 
     setContextMenu({ x: e.clientX, y: e.clientY, items });
@@ -305,13 +317,15 @@ export const DataGrid: React.FC<DataGridProps> = ({
   }, [filteredAndSortedRows, currentPage, pageSize]);
 
   const startEditing = (rowIdx: number, col: string, currentVal: any) => {
+    if (!onUpdateRow) return;
     setEditingCell({ rowIdx, col });
     setEditValue(formatCellDisplay(currentVal));
   };
 
   const saveEdit = () => {
     if (!editingCell) return;
-    onUpdateRow?.(editingCell.rowIdx, editingCell.col, editValue);
+    const targetRow = filteredAndSortedRows[editingCell.rowIdx];
+    onUpdateRow?.(editingCell.rowIdx, editingCell.col, editValue, targetRow);
     setEditingCell(null);
   };
 
@@ -363,6 +377,17 @@ export const DataGrid: React.FC<DataGridProps> = ({
     }
   };
 
+  const handleStartAddRow = () => {
+    setNewRowDraft(buildEmptyRowDraft(columns));
+    setIsAddingRow(true);
+  };
+
+  const handleDeleteSelected = () => {
+    if (selectedRowIndex === null) return;
+    onDeleteRow?.(selectedRowIndex, filteredAndSortedRows[selectedRowIndex]);
+    setSelectedRowIndex(null);
+  };
+
   return (
     <div className="flex flex-col h-full bg-[#1e1e1e] text-[#cccccc] font-sans text-xs select-none">
       <DataGridToolbar
@@ -371,19 +396,9 @@ export const DataGrid: React.FC<DataGridProps> = ({
         filteredCount={filteredAndSortedRows.length}
         totalCount={initialRows.length}
         onRefresh={onRefresh}
-        onStartAddRow={() => {
-          const draft: Record<string, any> = {};
-          columns.forEach((col) => (draft[col] = ''));
-          setNewRowDraft(draft);
-          setIsAddingRow(true);
-        }}
+        onStartAddRow={resolveOptional(onAddRow, handleStartAddRow)}
         canDeleteSelected={selectedRowIndex !== null && Boolean(onDeleteRow)}
-        onDeleteSelected={() => {
-          if (selectedRowIndex !== null) {
-            onDeleteRow?.(selectedRowIndex);
-            setSelectedRowIndex(null);
-          }
-        }}
+        onDeleteSelected={handleDeleteSelected}
         onCopyTsv={copyAsTsv}
         exportDropdownOpen={exportDropdownOpen}
         onToggleExportDropdown={() => setExportDropdownOpen(!exportDropdownOpen)}

@@ -2,6 +2,17 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.1.2] - Pre-Release
+
+### Fixed
+- **Primary-Key Row Updates & Deletes**: Replaced `LIMIT 1 OFFSET` row targeting with primary-key `WHERE` clauses (`buildUpdateRowSql`, `buildDeleteRowSql`) so inline edits and row deletes always modify the exact selected row across all SQL dialects, and automatically refresh `TableDetailsView` after mutations.
+- **Read-Only SQL Console Grid**: Disabled inline double-click cell editing and hid **Add Row** / **Duplicate Row** controls on read-only SQL Console result grids.
+- **Clipboard Rejection Guard**: Handled `navigator.clipboard.writeText` rejections cleanly to prevent unhandled promise errors in restricted contexts.
+
+### Testing
+- Expanded Playwright UI E2E suite to **17 tests** covering full Data Grid CRUD, multi-page pagination, Edit Columns, Truncate Table, Command Palette, keyboard shortcuts, and read-only grid guards.
+- Added unit tests for `liveBridge`, `rpcHandler`, `exportData`, and `tableManagement` (80 unit tests total) plus `npm run test:coverage`.
+
 ## [1.1.1] - Pre-Release
 
 ### Fixed
