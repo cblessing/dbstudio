@@ -21,15 +21,25 @@ async function main() {
   fs.mkdirSync(extensionsDir, { recursive: true });
 
   try {
+    const commonArgs = [
+      `--user-data-dir=${userDataDir}`,
+      `--extensions-dir=${extensionsDir}`,
+      '--disable-extensions',
+      '--disable-gpu',
+    ];
+
+    // Pass 1: Initial activation, commands, webview panels, and workspace.fs
     await runTests({
       extensionDevelopmentPath,
       extensionTestsPath,
-      launchArgs: [
-        `--user-data-dir=${userDataDir}`,
-        `--extensions-dir=${extensionsDir}`,
-        '--disable-extensions',
-        '--disable-gpu',
-      ],
+      launchArgs: commonArgs,
+    });
+
+    // Pass 2: Simulate VS Code restart reusing the exact same isolated user-data-dir
+    await runTests({
+      extensionDevelopmentPath,
+      extensionTestsPath,
+      launchArgs: commonArgs,
     });
   } finally {
     fs.rmSync(isolatedRoot, { recursive: true, force: true });

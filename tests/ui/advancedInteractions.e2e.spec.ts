@@ -144,7 +144,21 @@ test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
     await expect(page.getByPlaceholder(/Type a command|Search commands/i)).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // 5. ER Diagram viewer + table node interaction
+    // 5. Horizontal splitter drag & Stop button idle state
+    const stopBtn = page.getByRole('button', { name: 'Stop Running Query' });
+    await expect(stopBtn).toBeDisabled();
+
+    const splitter = page.getByRole('separator', { name: 'Resize SQL editor and results pane' });
+    const beforeBox = await splitter.boundingBox();
+    expect(beforeBox).toBeTruthy();
+    await page.mouse.move(beforeBox!.x + beforeBox!.width / 2, beforeBox!.y + beforeBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(beforeBox!.x + beforeBox!.width / 2, beforeBox!.y + 60);
+    await page.mouse.up();
+    const afterBox = await splitter.boundingBox();
+    expect(afterBox!.y).toBeGreaterThan(beforeBox!.y);
+
+    // 6. ER Diagram viewer + table node interaction
     await page.getByRole('button', { name: 'Open ER Diagram' }).click();
     await expect(page.getByText('customers').first()).toBeVisible();
 

@@ -139,9 +139,40 @@ async function runSqlDdlRoundTrip(
     const selected = await service.executeQuery(connId, `SELECT id, label FROM ${table}`);
     assert.equal(selected.error, undefined, `SELECT failed: ${selected.error}`);
     assert.ok(selected.rows.length >= 1, 'Inserted row should be returned');
+
+    // Verify live Schema Refresh picks up the newly created table
+    const refreshed = await service.introspectSchema(connId);
+    assert.ok(
+      refreshed.some((t) => t.name.toLowerCase() === table),
+      `introspectSchema should include newly created ${table}`
+    );
   } finally {
     await service.executeQuery(connId, dropSql).catch(() => {});
   }
+}
+
+async function runLargeDatasetPaginationCheck(
+  service: LiveConnectionService,
+  connId: string,
+  schema: Array<{ name: string; rowCount: number }>
+): Promise<void> {
+  const largeTable = schema.find((t) => t.rowCount > 1000) ?? schema[0];
+  if (!largeTable) return;
+  const batch1 = await service.executeQuery(connId, `SELECT * FROM \`${largeTable.name}\``, {
+    offset: 0,
+    batchSize: 1000,
+  });
+  assert.equal(batch1.error, undefined, `Large batch 1 failed: ${batch1.error}`);
+  assert.equal(batch1.rows.length, 1000, 'First batch should return 1,000 rows');
+  assert.equal(batch1.hasMore, true, 'First batch should indicate hasMore=true');
+  assert.equal(batch1.nextOffset, 1000, 'nextOffset should be 1000');
+
+  const batch2 = await service.executeQuery(connId, `SELECT * FROM \`${largeTable.name}\``, {
+    offset: 1000,
+    batchSize: 1000,
+  });
+  assert.equal(batch2.error, undefined, `Large batch 2 failed: ${batch2.error}`);
+  assert.ok(batch2.rows.length > 0, 'Second batch should return additional rows');
 }
 
 async function runSingleProfileSuite(
@@ -181,6 +212,23 @@ async function runSingleProfileSuite(
       });
       assert.equal(explainRes.error, undefined, `EXPLAIN failed: ${explainRes.error}`);
       assert.ok((explainRes.explainPlan?.length ?? 0) > 0, 'EXPLAIN should produce plan steps');
+    }
+
+    if (profile.name.includes('Large Dataset')) {
+      await runLargeDatasetPaginationCheck(service, connId, schema);
+    }
+
+    if (profile.type === 'postgres' && !profile.ssh?.enabled) {
+      // Masked password preservation: re-save config without passing password -> secret stays intact
+      await service.saveConnection({ ...savedConfig, timeoutMs: 8000 });
+      const preservedRes = await service.testConnection(savedConfig);
+      assert.equal(preservedRes.success, true, 'Re-saving without password should preserve stored secret');
+
+      // Wrong password must fail cleanly and never leak the password in the error message
+      const badSecret = 'WrongPass_DoNotLeak_999!';
+      const badRes = await service.testConnection(savedConfig, badSecret);
+      assert.equal(badRes.success, false, 'Wrong password should fail authentication');
+      assert.ok(!badRes.message.includes(badSecret), 'Error message must not leak password');
     }
 
     if (profile.type !== 'mongodb' && profile.type !== 'redis' && !profile.ssh?.enabled) {

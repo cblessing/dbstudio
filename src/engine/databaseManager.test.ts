@@ -389,6 +389,92 @@ test('extension persists sanitized connections in globalState and restores them 
   }
 });
 
+test('extension broadcasts stateUpdate across multiple open webviews without echoing to sender', async () => {
+  const { createRequire } = await import('node:module');
+  const path = await import('node:path');
+  const require = createRequire(import.meta.url);
+  const CjsModule = require('node:module');
+
+  let registeredCommandCb: (() => void) | null = null;
+  const handlers: Array<(msg: unknown) => Promise<void>> = [];
+  const postedByPanel: any[][] = [];
+
+  const vscodeMock = {
+    ViewColumn: { One: 1 },
+    Uri: {
+      joinPath: (base: { fsPath: string }, ...segments: string[]) => ({
+        fsPath: path.join(base.fsPath, ...segments),
+        toString: () => `file://${path.posix.join(base.fsPath.replace(/\\/g, '/'), ...segments)}`,
+      }),
+      file: (p: string) => ({ fsPath: p }),
+    },
+    commands: {
+      registerCommand: (cmd: string, cb: () => void) => {
+        if (cmd === 'database-studio.open') registeredCommandCb = cb;
+        return { dispose: () => {} };
+      },
+      executeCommand: () => {},
+    },
+    window: {
+      activeTextEditor: undefined,
+      registerWebviewViewProvider: () => ({ dispose: () => {} }),
+      createWebviewPanel: () => {
+        const sent: any[] = [];
+        postedByPanel.push(sent);
+        return {
+          webview: {
+            html: '',
+            cspSource: 'https://file+.vscode-resource.vscode-cdn.net',
+            asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+            onDidReceiveMessage: (cb: (msg: unknown) => Promise<void>) => {
+              handlers.push(cb);
+              return { dispose: () => {} };
+            },
+            postMessage: (m: any) => sent.push(m),
+          },
+          onDidDispose: () => ({ dispose: () => {} }),
+          reveal: () => {},
+          dispose: () => {},
+        };
+      },
+      showInformationMessage: () => {},
+      showErrorMessage: () => {},
+    },
+    workspace: { workspaceFolders: [] },
+  };
+
+  const origLoad = CjsModule._load;
+  CjsModule._load = function (request: string, parent: any, isMain: boolean) {
+    if (request === 'vscode') return vscodeMock;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    const extPath = path.resolve(process.cwd(), 'out/extension.js');
+    delete require.cache[extPath];
+    const ext = require(extPath);
+    ext.activate({ extensionUri: { fsPath: process.cwd() }, subscriptions: [] });
+
+    (registeredCommandCb as () => void)();
+    (registeredCommandCb as () => void)();
+    assert.equal(handlers.length, 2);
+
+    await handlers[0]({
+      command: 'stateUpdate',
+      connections: [{ id: 'conn_sync_1', name: 'Synced DB', type: 'sqlite', password: 'hidden' }],
+      ddlQuery: 'CREATE TABLE sync_t (id INT);',
+    });
+
+    assert.equal(postedByPanel[0].length, 0, 'Sender webview should not receive its own broadcast');
+    assert.equal(postedByPanel[1].length, 1, 'Peer webview should receive syncState broadcast');
+    assert.equal(postedByPanel[1][0].command, 'syncState');
+    assert.equal(postedByPanel[1][0].connections[0].password, undefined);
+    assert.equal(postedByPanel[1][0].ddlQuery, 'CREATE TABLE sync_t (id INT);');
+  } finally {
+    CjsModule._load = origLoad;
+  }
+});
+
 test('extension saveFile uses workspace.fs.writeFile and homedir fallback when no workspace is open', async () => {
   const { createRequire } = await import('node:module');
   const path = await import('node:path');
