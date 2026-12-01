@@ -120,7 +120,16 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await expect(joinCell.locator('input')).toHaveCount(0);
     await joinCell.click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: /Edit Cell/i })).toHaveCount(0);
-    await page.keyboard.press('Escape');
+    // Context menu should close automatically when window loses focus (e.g. clicking another VS Code panel)
+    await expect(page.getByRole('menu', { name: 'Context Menu' })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(page.getByRole('menu', { name: 'Context Menu' })).toHaveCount(0);
+
+    // Context menu should also close when focus moves to another element
+    await joinCell.click({ button: 'right' });
+    await expect(page.getByRole('menu', { name: 'Context Menu' })).toBeVisible();
+    await sqlInput.focus();
+    await expect(page.getByRole('menu', { name: 'Context Menu' })).toHaveCount(0);
 
     // Single-table SELECT in SQL Console enables DBeaver-style staged editing (bottom bar + right-click Edit Cell)
     await sqlInput.fill('SELECT * FROM reviews;');

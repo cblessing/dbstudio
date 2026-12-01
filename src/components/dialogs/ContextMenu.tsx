@@ -21,22 +21,37 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
+    const isOutsideMenu = (target: EventTarget | null) =>
+      Boolean(menuRef.current && target instanceof Node && !menuRef.current.contains(target));
+
+    const handlePointerOutside = (e: MouseEvent) => {
+      if (isOutsideMenu(e.target)) onClose();
+    };
+
+    const handleFocusOutside = (e: FocusEvent) => {
+      if (isOutsideMenu(e.target)) onClose();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
+      if (e.key === 'Escape') onClose();
     };
 
-    window.addEventListener('mousedown', handleClickOutside);
+    const handleVisibilityChange = () => {
+      if (document.hidden) onClose();
+    };
+
+    window.addEventListener('mousedown', handlePointerOutside, true);
+    document.addEventListener('focusin', handleFocusOutside, true);
+    window.addEventListener('blur', onClose);
+    window.addEventListener('resize', onClose);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('mousedown', handlePointerOutside, true);
+      document.removeEventListener('focusin', handleFocusOutside, true);
+      window.removeEventListener('blur', onClose);
+      window.removeEventListener('resize', onClose);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [onClose]);
