@@ -7,7 +7,7 @@ import {
   ORACLE_HR_TABLES,
   SQLSERVER_DBO_TABLES,
 } from './sqlEngineCore';
-import { preprocessDialectQuery, databaseManager } from './databaseManager';
+import { preprocessDialectQuery, databaseManager, resolveSqlAssetUrl } from './databaseManager';
 
 test('sql.js can initialize in-memory SQLite and execute queries', async () => {
   const SQL = await initSqlJs();
@@ -589,4 +589,120 @@ test('importDatabaseBinary rejects invalid non-SQLite byte buffers', async () =>
   const invalidBytes = new TextEncoder().encode('not a sqlite database file');
   const imported = await databaseManager.importDatabaseBinary(invalidBytes);
   assert.equal(imported, false);
+});
+
+test('resolveSqlAssetUrl resolves against VS Code webview baseURI and handles invalid/missing base', () => {
+  assert.equal(
+    resolveSqlAssetUrl('sql-wasm.wasm', 'https://file+.vscode-resource.vscode-cdn.net/c:/ext/dist/'),
+    'https://file+.vscode-resource.vscode-cdn.net/c:/ext/dist/sql-wasm.wasm'
+  );
+  assert.equal(resolveSqlAssetUrl('sql-wasm.wasm'), 'sql-wasm.wasm');
+  assert.equal(resolveSqlAssetUrl('sql-wasm.wasm', 'not a valid url'), 'sql-wasm.wasm');
+});
+
+test('fallbackExecute returns an explicit error for write queries instead of silent OK', async () => {
+  await databaseManager.init();
+  const mgr = databaseManager as unknown as {
+    db: unknown;
+    fallbackExecute: (sql: string, startTime: number) => { error?: string; rows: unknown[] };
+  };
+  const writeRes = mgr.fallbackExecute("UPDATE customers SET first_name = 'X' WHERE id = 1", 0);
+  assert.match(writeRes.error ?? '', /unavailable|not persisted/i);
+  const readRes = mgr.fallbackExecute('SELECT * FROM customers', 0);
+  assert.equal(readRes.error, undefined);
+  assert.ok(readRes.rows.length > 0);
+});
+
+test('extension saveFile handles write errors cleanly via showErrorMessage and respects canceled dialog', async () => {
+  const { createRequire } = await import('node:module');
+  const path = await import('node:path');
+  const require = createRequire(import.meta.url);
+  const CjsModule = require('node:module');
+
+  let registeredCommandCb: (() => void) | null = null;
+  let messageHandler: ((msg: unknown) => Promise<void>) | null = null;
+  const shownErrors: string[] = [];
+  let nextSaveUri: { fsPath: string } | undefined = undefined;
+
+  const vscodeMock = {
+    ViewColumn: { One: 1 },
+    Uri: {
+      joinPath: (base: { fsPath: string }, ...segments: string[]) => ({
+        fsPath: path.join(base.fsPath, ...segments),
+        toString: () => `file://${path.posix.join(base.fsPath.replace(/\\/g, '/'), ...segments)}`,
+      }),
+      file: (p: string) => ({ fsPath: p }),
+    },
+    commands: {
+      registerCommand: (cmd: string, cb: () => void) => {
+        if (cmd === 'database-studio.open') registeredCommandCb = cb;
+        return { dispose: () => {} };
+      },
+      executeCommand: () => {},
+    },
+    window: {
+      activeTextEditor: undefined,
+      registerWebviewViewProvider: () => ({ dispose: () => {} }),
+      createWebviewPanel: () => ({
+        webview: {
+          html: '',
+          cspSource: 'https://file+.vscode-resource.vscode-cdn.net',
+          asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+          onDidReceiveMessage: (cb: (msg: unknown) => Promise<void>) => {
+            messageHandler = cb;
+            return { dispose: () => {} };
+          },
+          postMessage: () => {},
+        },
+        reveal: () => {},
+        onDidDispose: () => ({ dispose: () => {} }),
+      }),
+      showSaveDialog: async () => nextSaveUri,
+      showInformationMessage: () => {},
+      showErrorMessage: (msg: string) => shownErrors.push(msg),
+    },
+    workspace: {
+      workspaceFolders: [],
+      fs: {
+        writeFile: async () => {
+          throw new Error('EACCES: permission denied');
+        },
+      },
+    },
+  };
+
+  const origLoad = CjsModule._load;
+  CjsModule._load = function (request: string, parent: any, isMain: boolean) {
+    if (request === 'vscode') return vscodeMock;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    const extPath = path.resolve(process.cwd(), 'out/extension.js');
+    delete require.cache[extPath];
+    const ext = require(extPath);
+    ext.activate({ extensionUri: { fsPath: process.cwd() }, subscriptions: [] });
+    (registeredCommandCb as () => void)();
+
+    // 1. User cancels save dialog -> no error shown
+    nextSaveUri = undefined;
+    await (messageHandler as (msg: unknown) => Promise<void>)({
+      command: 'saveFile',
+      filename: '..',
+      content: 'a,b',
+    });
+    assert.equal(shownErrors.length, 0);
+
+    // 2. writeFile throws -> showErrorMessage surfaces the error cleanly
+    nextSaveUri = { fsPath: '/readonly/out.csv' };
+    await (messageHandler as (msg: unknown) => Promise<void>)({
+      command: 'saveFile',
+      filename: 'out.csv',
+      content: 'a,b',
+    });
+    assert.equal(shownErrors.length, 1);
+    assert.match(shownErrors[0], /EACCES: permission denied/);
+  } finally {
+    CjsModule._load = origLoad;
+  }
 });

@@ -31,6 +31,15 @@ export { preprocessDialectQuery };
 
 export const DEFAULT_QUERY_BATCH_SIZE = 1000;
 
+export function resolveSqlAssetUrl(file: string, baseUri?: string): string {
+  if (!baseUri) return file;
+  try {
+    return new URL(file, baseUri).href;
+  } catch {
+    return file;
+  }
+}
+
 export function isUnboundedSelectQuery(sql: string): boolean {
   const cleaned = sql
     .replace(/--.*$/gm, '')
@@ -156,7 +165,7 @@ class DatabaseManager {
         );
         const sqlConfig =
           typeof window !== 'undefined' && typeof document !== 'undefined' && document.baseURI
-            ? { locateFile: (file: string) => new URL(file, document.baseURI).href }
+            ? { locateFile: (file: string) => resolveSqlAssetUrl(file, document.baseURI) }
             : undefined;
         this.sqlJs = (await Promise.race([initSqlJs(sqlConfig), timeoutPromise])) as SqlJsStatic;
         this.db = new this.sqlJs.Database();
@@ -324,6 +333,18 @@ class DatabaseManager {
   }
 
   private fallbackExecute(sqlQuery: string, startTime: number): QueryResult {
+    if (/^\s*(?:INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE)\b/i.test(sqlQuery)) {
+      return {
+        columns: [],
+        rows: [],
+        executionTimeMs: +(performance.now() - startTime).toFixed(2),
+        fetchTimeMs: 0,
+        rowCount: 0,
+        query: sqlQuery,
+        error: 'Embedded SQLite engine is unavailable; write operation was not persisted.',
+      };
+    }
+
     const matchFrom = sqlQuery.toUpperCase().match(/FROM\s+([a-zA-Z0-9_]+)/);
     const tableName = matchFrom ? matchFrom[1].toLowerCase() : '';
     const allRows = tableName ? this.fallbackData[tableName] : undefined;

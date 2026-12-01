@@ -190,4 +190,20 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await expect(rows).toHaveCount(initialRowCount + 1);
     await expect(rows.first().locator('td').nth(5)).toContainText('Updated via Playwright inline edit');
   });
+
+  test('replays injected __VSCODE_DDL_HISTORY__ before first SELECT in a fresh tab', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as Record<string, unknown>).__VSCODE_DDL_HISTORY__ = [
+        "UPDATE `customers` SET `first_name` = 'ReplayedFromHost' WHERE `id` = 1;",
+      ];
+    });
+
+    await page.goto('/');
+    await createEmbeddedConnection(page, 'SQLite', 'Replayed SQLite');
+
+    const sqlInput = page.getByRole('textbox', { name: 'SQL Editor' });
+    await sqlInput.fill('SELECT id, first_name FROM customers WHERE id = 1;');
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    await expect(page.locator('table tbody tr').first()).toContainText('ReplayedFromHost');
+  });
 });

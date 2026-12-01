@@ -17,7 +17,7 @@ import { ERDiagramViewer } from './components/diagram/ERDiagramViewer';
 import { generateDropTableSql, generateTruncateTableSql, generateDropColumnSql } from './utils/tableManagement';
 import { downloadFile, postVsCodeMessage } from './utils/exportData';
 import { buildLiveTableFetchSql } from './utils/navigatorObjects';
-import { executeLiveQuery, isNetworkDatabaseType } from './utils/liveBridge';
+import { executeLiveQuery, isNetworkDatabaseType, shouldBroadcastEmbeddedMutation } from './utils/liveBridge';
 import { useConnectionActions } from './hooks/useConnectionActions';
 import {
   VsCodeViewMode,
@@ -185,7 +185,7 @@ export default function App() {
         ...prev.slice(0, 40),
       ]);
 
-      if (/^\s*(?:INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE|EXEC)\b/i.test(query)) {
+      if (shouldBroadcastEmbeddedMutation(activeConnection.type, query, res.error)) {
         postVsCodeMessage({ command: 'stateUpdate', ddlQuery: query });
       }
       return res;
@@ -234,7 +234,7 @@ export default function App() {
         'Drop Table',
         async () => {
           await handleExecuteQuery(ddl);
-          updateConnectionTables(connectionId, (tables) => tables.filter((t) => t.name !== tableName), ddl);
+          updateConnectionTables(connectionId, (tables) => tables.filter((t) => t.name !== tableName));
           setTabs((prev) => prev.filter((t) => !(t.type === 'table' && t.tableName === tableName)));
         }
       )
@@ -251,7 +251,7 @@ export default function App() {
         'Truncate Table',
         async () => {
           await handleExecuteQuery(ddl);
-          updateConnectionTables(connectionId, (tables) => tables.map((t) => (t.name === tableName ? { ...t, rowCount: 0 } : t)), ddl);
+          updateConnectionTables(connectionId, (tables) => tables.map((t) => (t.name === tableName ? { ...t, rowCount: 0 } : t)));
         }
       )
     );
@@ -272,8 +272,7 @@ export default function App() {
             (tables) =>
               tables.map((t) =>
                 t.name === tableName ? { ...t, columns: t.columns.filter((col) => col.name !== colName) } : t
-              ),
-            ddl
+              )
           );
         }
       )
@@ -283,7 +282,7 @@ export default function App() {
   const handleExecuteAlter = async (ddlSql: string, updatedTable: TableDefinition, oldTableName?: string) => {
     await handleExecuteQuery(ddlSql);
     const matchName = oldTableName ? oldTableName : updatedTable.name;
-    updateConnectionTables(null, (tables) => tables.map((t) => (t.name === matchName ? updatedTable : t)), ddlSql);
+    updateConnectionTables(null, (tables) => tables.map((t) => (t.name === matchName ? updatedTable : t)));
     if (oldTableName && oldTableName !== updatedTable.name) {
       setTabs((prev) =>
         prev.map((t) =>
@@ -297,7 +296,7 @@ export default function App() {
 
   const handleCreateTable = async (tableDef: TableDefinition, ddl: string) => {
     await handleExecuteQuery(ddl);
-    updateConnectionTables(createTableConnectionId, (tables) => [tableDef, ...tables], ddl);
+    updateConnectionTables(createTableConnectionId, (tables) => [tableDef, ...tables]);
     openTableTab(createTableConnectionId, tableDef.name);
   };
 

@@ -180,3 +180,31 @@ test('validateConnectionConfig validates SSH bastion settings and LiveConnection
   await service.deleteConnection('conn_ssh_secret');
   assert.equal(secrets.storeMap.has('dbstudio.conn.conn_ssh_secret.sshSecret'), false);
 });
+
+test('sshTunnel helpers throw clear errors on missing SSH agent socket or missing private key', () => {
+  assert.throws(
+    () => resolveSshAgentSocket({}, 'linux'),
+    /SSH_AUTH_SOCK is not set/i
+  );
+  assert.equal(resolveSshAgentSocket({}, 'win32'), '\\\\.\\pipe\\openssh-ssh-agent');
+  assert.ok(expandHomePath('~').length > 0);
+  assert.equal(expandHomePath(' /abs/key '), '/abs/key');
+
+  assert.throws(
+    () =>
+      buildSshConnectConfig(
+        { enabled: true, host: '127.0.0.1', port: 2222, username: 'bastion', authMethod: 'privateKey', privateKeyPath: '' },
+        ''
+      ),
+    /SSH Private Key path is required/i
+  );
+
+  assert.throws(
+    () =>
+      buildSshConnectConfig(
+        { enabled: true, host: '127.0.0.1', port: 2222, username: 'bastion', authMethod: 'privateKey', privateKeyPath: '/nonexistent/path/id_ed25519' },
+        ''
+      ),
+    /SSH private key file not found/i
+  );
+});

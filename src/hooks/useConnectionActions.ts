@@ -113,7 +113,7 @@ export function useConnectionActions({
               ? c
               : { ...c, schemas: c.schemas.map((s) => removeObjectFromSchema(s, kind, objectName)) }
           );
-          broadcastConnectionsUpdate(next, ddl);
+          broadcastConnectionsUpdate(next);
           return next;
         });
       },
