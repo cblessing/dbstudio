@@ -145,9 +145,30 @@ function buildEmptyExecResult(
   };
 }
 
+const DEFAULT_EMBEDDED_CONNECTION_ID = 'default';
+
+interface DdlHistoryEntry {
+  sql: string;
+  connectionId?: string;
+}
+
+function parseDdlHistoryEntry(raw: unknown): DdlHistoryEntry | null {
+  if (typeof raw === 'string' && raw.trim()) return { sql: raw };
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    if (typeof obj.sql === 'string' && obj.sql.trim()) {
+      return {
+        sql: obj.sql,
+        connectionId: typeof obj.connectionId === 'string' ? obj.connectionId : undefined,
+      };
+    }
+  }
+  return null;
+}
+
 class DatabaseManager {
   private sqlJs: SqlJsStatic | null = null;
-  private db: Database | null = null;
+  private dbs = new Map<string, Database>();
   private isInitialized = false;
   private initPromise: Promise<void> | null = null;
   private fallbackData: Record<string, Record<string, any>[]> = {
@@ -155,7 +176,7 @@ class DatabaseManager {
   };
 
   public async init(): Promise<void> {
-    if (this.isInitialized && this.db) return;
+    if (this.isInitialized && this.sqlJs) return;
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
@@ -168,9 +189,7 @@ class DatabaseManager {
             ? { locateFile: (file: string) => resolveSqlAssetUrl(file, document.baseURI) }
             : undefined;
         this.sqlJs = (await Promise.race([initSqlJs(sqlConfig), timeoutPromise])) as SqlJsStatic;
-        this.db = new this.sqlJs.Database();
-        this.bootstrapSchema();
-        this.replayInitialHistory();
+        this.getOrCreateDb(DEFAULT_EMBEDDED_CONNECTION_ID);
         this.isInitialized = true;
       } catch (err) {
         console.warn('SQLite engine load error, falling back to in-memory engine:', err);
@@ -182,54 +201,64 @@ class DatabaseManager {
     return this.initPromise;
   }
 
-  private createUniqueTables(tables: TableDefinition[]): void {
-    if (!this.db) return;
+  private getOrCreateDb(connectionId?: string): Database | null {
+    if (!this.sqlJs) return null;
+    const key = connectionId || DEFAULT_EMBEDDED_CONNECTION_ID;
+    const existing = this.dbs.get(key);
+    if (existing) return existing;
+    const db = new this.sqlJs.Database();
+    this.bootstrapSchema(db);
+    this.replayInitialHistory(db, key);
+    this.dbs.set(key, db);
+    return db;
+  }
+
+  private createUniqueTables(db: Database, tables: TableDefinition[]): void {
     const created = new Set<string>();
     for (const table of tables) {
       if (created.has(table.name)) continue;
       created.add(table.name);
-      runDdlStatement(this.db, table.ddl, `table ${table.name}`);
+      runDdlStatement(db, table.ddl, `table ${table.name}`);
     }
   }
 
-  private createUniqueViews(views: ViewDefinition[]): void {
-    if (!this.db) return;
+  private createUniqueViews(db: Database, views: ViewDefinition[]): void {
     const created = new Set<string>();
     for (const view of views) {
       if (created.has(view.name)) continue;
       created.add(view.name);
-      runDdlStatement(this.db, view.definition, `view ${view.name}`);
+      runDdlStatement(db, view.definition, `view ${view.name}`);
     }
   }
 
-  private bootstrapSchema(): void {
-    if (!this.db) return;
-
-    this.createUniqueTables([
+  private bootstrapSchema(db: Database): void {
+    this.createUniqueTables(db, [
       ...INITIAL_ECOMMERCE_TABLES,
       ...ORACLE_HR_TABLES,
       ...SQLSERVER_DBO_TABLES,
     ]);
 
     for (const [tableName, rows] of Object.entries(INITIAL_DEMO_DATA)) {
-      seedTableRows(this.db, tableName, rows);
+      seedTableRows(db, tableName, rows);
     }
 
-    this.createUniqueViews([
+    this.createUniqueViews(db, [
       ...INITIAL_ECOMMERCE_VIEWS,
       ...ORACLE_HR_VIEWS,
       ...SQLSERVER_DBO_VIEWS,
     ]);
   }
 
-  private replayInitialHistory(): void {
-    if (!this.db || typeof window === 'undefined') return;
+  private replayInitialHistory(db: Database, connectionId: string): void {
+    if (typeof window === 'undefined') return;
     const history = (window as unknown as Record<string, unknown>).__VSCODE_DDL_HISTORY__;
     if (!Array.isArray(history)) return;
-    for (const sql of history) {
-      if (typeof sql !== 'string' || !sql.trim()) continue;
-      const { translatedQuery } = preprocessDialectQuery(sql);
-      runDdlStatement(this.db, translatedQuery, 'replayed statement');
+    for (const raw of history) {
+      const entry = parseDdlHistoryEntry(raw);
+      if (!entry) continue;
+      if (entry.connectionId && entry.connectionId !== connectionId) continue;
+      const { translatedQuery } = preprocessDialectQuery(entry.sql);
+      runDdlStatement(db, translatedQuery, 'replayed statement');
     }
   }
 
@@ -299,7 +328,7 @@ class DatabaseManager {
 
   public async executeQuery(
     sqlQuery: string,
-    options?: { offset?: number; batchSize?: number }
+    options?: { offset?: number; batchSize?: number; connectionId?: string }
   ): Promise<QueryResult> {
     await this.init();
     const { translatedQuery, syntheticResult } = preprocessDialectQuery(sqlQuery);
@@ -316,9 +345,10 @@ class DatabaseManager {
       : trimmed;
 
     const startTime = performance.now();
-    if (this.db) {
+    const db = this.getOrCreateDb(options?.connectionId);
+    if (db) {
       return this.executeOnEngine(
-        this.db,
+        db,
         sqlQuery,
         trimmed,
         effectiveQuery,
@@ -376,23 +406,30 @@ class DatabaseManager {
   public async getTableData(
     tableName: string,
     limit = DEFAULT_QUERY_BATCH_SIZE,
-    offset = 0
+    offset = 0,
+    connectionId?: string
   ): Promise<QueryResult> {
     return this.executeQuery(`SELECT * FROM ${quoteSqlIdentifier(tableName)}`, {
       offset,
       batchSize: limit,
+      connectionId,
     });
   }
 
-  public exportDatabaseBinary(): Uint8Array | null {
-    return this.db ? this.db.export() : null;
+  public exportDatabaseBinary(connectionId?: string): Uint8Array | null {
+    const db = this.getOrCreateDb(connectionId);
+    return db ? db.export() : null;
   }
 
-  public async importDatabaseBinary(fileBuffer: Uint8Array): Promise<boolean> {
+  public async importDatabaseBinary(
+    fileBuffer: Uint8Array,
+    connectionId?: string
+  ): Promise<boolean> {
     await this.init();
     if (!this.sqlJs || !isValidSqliteBinary(fileBuffer)) return false;
     try {
-      this.db = new this.sqlJs.Database(fileBuffer);
+      const key = connectionId || DEFAULT_EMBEDDED_CONNECTION_ID;
+      this.dbs.set(key, new this.sqlJs.Database(fileBuffer));
       return true;
     } catch (e) {
       console.error('Failed to import SQLite binary', e);
@@ -401,7 +438,7 @@ class DatabaseManager {
   }
 
   public isReady(): boolean {
-    return this.isInitialized && this.db !== null;
+    return this.isInitialized && this.dbs.size > 0;
   }
 }
 

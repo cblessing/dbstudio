@@ -706,3 +706,20 @@ test('extension saveFile handles write errors cleanly via showErrorMessage and r
     CjsModule._load = origLoad;
   }
 });
+
+test('embedded databaseManager isolates mutations per connectionId', async () => {
+  await databaseManager.executeQuery(
+    "UPDATE `customers` SET `first_name` = 'OnlyInConnA' WHERE `id` = 1;",
+    { connectionId: 'iso_conn_a' } as any
+  );
+  const resA = await databaseManager.executeQuery(
+    'SELECT first_name FROM customers WHERE id = 1;',
+    { connectionId: 'iso_conn_a' } as any
+  );
+  const resB = await databaseManager.executeQuery(
+    'SELECT first_name FROM customers WHERE id = 1;',
+    { connectionId: 'iso_conn_b' } as any
+  );
+  assert.equal(resA.rows[0]?.first_name, 'OnlyInConnA');
+  assert.notEqual(resB.rows[0]?.first_name, 'OnlyInConnA');
+});

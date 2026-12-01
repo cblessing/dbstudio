@@ -39,6 +39,12 @@ const createTabId = (prefix: string) => `${prefix}_${nextTabId++}`;
 const withFallbackExplain = (res: QueryResult, query: string, explain?: boolean): QueryResult =>
   explain && !res.error && !res.explainPlan?.length ? { ...res, explainPlan: generateExecutionPlan(query) } : res;
 const resolveDialect = (a: DatabaseConnection | null, b: DatabaseConnection | null) => (a ?? b)?.type ?? 'sqlite';
+const resolveTargetConnection = (
+  connections: DatabaseConnection[],
+  explicitId: string | undefined,
+  tabConn: DatabaseConnection | null,
+  activeConn: DatabaseConnection | null
+) => (explicitId ? connections.find((c) => c.id === explicitId) : null) ?? tabConn ?? activeConn;
 
 export default function App() {
   const viewMode = getInjectedGlobal<VsCodeViewMode>('__VSCODE_VIEW_MODE__') || 'standalone';
@@ -165,33 +171,37 @@ export default function App() {
 
   const handleExecuteQuery = async (
     query: string,
-    options?: { offset?: number; batchSize?: number; explain?: boolean }
+    options?: { offset?: number; batchSize?: number; explain?: boolean; connectionId?: string }
   ): Promise<QueryResult> => {
-    if (!activeConnection) {
+    const targetConn = resolveTargetConnection(
+      connections,
+      options?.connectionId,
+      tabConnection,
+      activeConnection
+    );
+    if (!targetConn) {
       return { columns: [], rows: [], executionTimeMs: 0, fetchTimeMs: 0, rowCount: 0, query, error: 'No active database connection.' };
     }
     setExecutionStats((prev) => ({ ...prev, isExecuting: true }));
     const timestamp = new Date().toLocaleTimeString();
 
     try {
-      const rawRes = isNetworkDatabaseType(activeConnection.type)
-        ? await executeLiveQuery(activeConnection.id, query, options)
-        : await databaseManager.executeQuery(query, options);
+      const rawRes = isNetworkDatabaseType(targetConn.type)
+        ? await executeLiveQuery(targetConn.id, query, options)
+        : await databaseManager.executeQuery(query, { ...options, connectionId: targetConn.id });
       const res = withFallbackExplain(rawRes, query, options?.explain);
       setExecutionStats({ lastTimeMs: res.executionTimeMs, rowCount: res.rowCount, isExecuting: false });
-
       setExecutionLogs((prev) => [
         `[${timestamp}] Executed: "${query.slice(0, 45)}..." in ${res.executionTimeMs}ms (${res.rowCount} rows)`,
         ...prev.slice(0, 40),
       ]);
-
-      if (shouldBroadcastEmbeddedMutation(activeConnection.type, query, res.error)) {
-        postVsCodeMessage({ command: 'stateUpdate', ddlQuery: query });
+      if (shouldBroadcastEmbeddedMutation(targetConn.type, query, res.error)) {
+        postVsCodeMessage({ command: 'stateUpdate', ddlQuery: query, connectionId: targetConn.id });
       }
       return res;
-    } catch (err: any) {
+    } catch (err: unknown) {
       setExecutionStats((prev) => ({ ...prev, isExecuting: false }));
-      const errText = err ? String(err.message || err) : 'Execution error';
+      const errText = err instanceof Error ? err.message : String(err);
       setExecutionLogs((prev) => [`[${timestamp}] ERROR: ${errText}`, ...prev.slice(0, 40)]);
       throw err;
     }
@@ -201,7 +211,7 @@ export default function App() {
     const conn = tabConnection ?? activeConnection;
     return conn && isNetworkDatabaseType(conn.type)
       ? executeLiveQuery(conn.id, buildLiveTableFetchSql(tableName, conn.type, offset), { offset, batchSize: 1000 })
-      : databaseManager.getTableData(tableName, 1000, offset);
+      : databaseManager.getTableData(tableName, 1000, offset, conn?.id);
   };
 
   const activeDialect = resolveDialect(tabConnection, activeConnection);
@@ -215,7 +225,7 @@ export default function App() {
 
   const handleDownloadDatabase = () => {
     if (!activeConnection) return;
-    const binary = databaseManager.exportDatabaseBinary();
+    const binary = databaseManager.exportDatabaseBinary(activeConnection.id);
     if (!binary) return;
     const dbBaseName = activeConnection.database ? activeConnection.database : 'database_export';
     downloadFile(`${dbBaseName}.sqlite`, binary, 'application/x-sqlite3');
@@ -233,9 +243,9 @@ export default function App() {
         ddl,
         'Drop Table',
         async () => {
-          await handleExecuteQuery(ddl);
+          await handleExecuteQuery(ddl, { connectionId });
           updateConnectionTables(connectionId, (tables) => tables.filter((t) => t.name !== tableName));
-          setTabs((prev) => prev.filter((t) => !(t.type === 'table' && t.tableName === tableName)));
+          setTabs((prev) => prev.filter((t) => !(t.type === 'table' && t.tableName === tableName && t.connectionId === connectionId)));
         }
       )
     );
@@ -250,7 +260,7 @@ export default function App() {
         ddl,
         'Truncate Table',
         async () => {
-          await handleExecuteQuery(ddl);
+          await handleExecuteQuery(ddl, { connectionId });
           updateConnectionTables(connectionId, (tables) => tables.map((t) => (t.name === tableName ? { ...t, rowCount: 0 } : t)));
         }
       )
@@ -266,7 +276,7 @@ export default function App() {
         ddl,
         'Drop Column',
         async () => {
-          await handleExecuteQuery(ddl);
+          await handleExecuteQuery(ddl, { connectionId });
           updateConnectionTables(
             connectionId,
             (tables) =>
@@ -280,13 +290,14 @@ export default function App() {
   };
 
   const handleExecuteAlter = async (ddlSql: string, updatedTable: TableDefinition, oldTableName?: string) => {
-    await handleExecuteQuery(ddlSql);
+    const targetConnId = editingColumnsTable?.connectionId ?? null;
+    await handleExecuteQuery(ddlSql, { connectionId: targetConnId ?? undefined });
     const matchName = oldTableName ? oldTableName : updatedTable.name;
-    updateConnectionTables(null, (tables) => tables.map((t) => (t.name === matchName ? updatedTable : t)));
+    updateConnectionTables(targetConnId, (tables) => tables.map((t) => (t.name === matchName ? updatedTable : t)));
     if (oldTableName && oldTableName !== updatedTable.name) {
       setTabs((prev) =>
         prev.map((t) =>
-          t.type === 'table' && t.tableName === oldTableName
+          t.type === 'table' && t.tableName === oldTableName && (!targetConnId || t.connectionId === targetConnId)
             ? { ...t, tableName: updatedTable.name, title: `${updatedTable.name}.table` }
             : t
         )
@@ -295,7 +306,7 @@ export default function App() {
   };
 
   const handleCreateTable = async (tableDef: TableDefinition, ddl: string) => {
-    await handleExecuteQuery(ddl);
+    await handleExecuteQuery(ddl, { connectionId: createTableConnectionId });
     updateConnectionTables(createTableConnectionId, (tables) => [tableDef, ...tables]);
     openTableTab(createTableConnectionId, tableDef.name);
   };

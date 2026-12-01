@@ -69,6 +69,7 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   onSelectConnection,
 }) => {
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
+  const [prevConnectionId, setPrevConnectionId] = useState(connectionId);
   const [query, setQuery] = useState(initialQuery);
 
   if (initialQuery !== prevInitialQuery) {
@@ -79,6 +80,12 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   const [isExecuting, setIsExecuting] = useState(false);
   const [result, setResult] = useState<QueryResult | null>(null);
   const [activeBottomTab, setActiveBottomTab] = useState<'grid' | 'explain' | 'messages'>('grid');
+
+  if (connectionId !== prevConnectionId) {
+    setPrevConnectionId(connectionId);
+    setResult(null);
+    setActiveBottomTab('grid');
+  }
   const [editorHeight, setEditorHeight] = useState<number>(210);
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
   const [completionResult, setCompletionResult] = useState<SqlCompletionResult | null>(null);

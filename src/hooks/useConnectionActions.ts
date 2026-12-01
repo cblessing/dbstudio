@@ -28,7 +28,7 @@ export function useConnectionActions({
   setActiveConnectionId: React.Dispatch<React.SetStateAction<string>>;
   broadcastConnectionsUpdate: (next: DatabaseConnection[], ddlQuery?: string) => void;
   setConfirmModal: React.Dispatch<React.SetStateAction<ConfirmModalConfig | null>>;
-  onExecuteDdl?: (sql: string) => Promise<unknown>;
+  onExecuteDdl?: (sql: string, options?: { connectionId?: string }) => Promise<unknown>;
 }) {
   const [isRefreshingConns, setIsRefreshingConns] = useState(false);
 
@@ -106,7 +106,7 @@ export function useConnectionActions({
       confirmButtonLabel: `Drop ${label}`,
       isDestructive: true,
       onConfirm: async () => {
-        if (onExecuteDdl) await onExecuteDdl(ddl);
+        if (onExecuteDdl) await onExecuteDdl(ddl, { connectionId: connId });
         setConnections((prev) => {
           const next = prev.map((c) =>
             c.id !== connId

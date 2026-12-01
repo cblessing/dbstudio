@@ -21,9 +21,14 @@ interface EditorTabConfig {
   initialQuery?: string;
 }
 
+interface DdlHistoryRecord {
+  sql: string;
+  connectionId?: string;
+}
+
 class ExtensionStateStore {
   public connections: any[] | undefined = undefined;
-  public ddlHistory: string[] = [];
+  public ddlHistory: Array<string | DdlHistoryRecord> = [];
   public queryCounter = 0;
   private globalState: vscode.Memento | undefined = undefined;
   private webviews = new Set<vscode.Webview>();
@@ -33,9 +38,9 @@ class ExtensionStateStore {
     this.globalState = globalState;
     const saved = globalState?.get<any[]>(CONNECTIONS_STORAGE_KEY);
     this.connections = Array.isArray(saved) ? stripConnectionSecrets(saved) : undefined;
-    const savedHistory = globalState?.get<string[]>(DDL_HISTORY_STORAGE_KEY);
+    const savedHistory = globalState?.get<Array<string | DdlHistoryRecord>>(DDL_HISTORY_STORAGE_KEY);
     this.ddlHistory = Array.isArray(savedHistory)
-      ? savedHistory.filter((s): s is string => typeof s === 'string').slice(-MAX_DDL_HISTORY)
+      ? savedHistory.slice(-MAX_DDL_HISTORY)
       : [];
   }
 
@@ -54,13 +59,18 @@ class ExtensionStateStore {
     this.webviews.delete(webview);
   }
 
-  public broadcastState(sender: vscode.Webview, connections?: any[], ddlQuery?: string) {
+  public broadcastState(
+    sender: vscode.Webview,
+    connections?: any[],
+    ddlQuery?: string,
+    connectionId?: string
+  ) {
     if (connections) {
       this.connections = stripConnectionSecrets(connections);
       void this.globalState?.update(CONNECTIONS_STORAGE_KEY, this.connections);
     }
     if (ddlQuery) {
-      this.ddlHistory.push(ddlQuery);
+      this.ddlHistory.push(connectionId ? { sql: ddlQuery, connectionId } : ddlQuery);
       if (this.ddlHistory.length > MAX_DDL_HISTORY) {
         this.ddlHistory = this.ddlHistory.slice(-MAX_DDL_HISTORY);
       }
@@ -73,6 +83,7 @@ class ExtensionStateStore {
           command: 'syncState',
           connections: this.connections,
           ddlQuery,
+          connectionId,
         });
       }
     }
@@ -335,7 +346,8 @@ function handleStateUpdateMessage(
 ): void {
   const conns = Array.isArray(message.connections) ? message.connections : undefined;
   const ddl = typeof message.ddlQuery === 'string' ? message.ddlQuery : undefined;
-  stateStore.broadcastState(webview, conns, ddl);
+  const connId = typeof message.connectionId === 'string' ? message.connectionId : undefined;
+  stateStore.broadcastState(webview, conns, ddl, connId);
 }
 
 async function dispatchWebviewMessage(

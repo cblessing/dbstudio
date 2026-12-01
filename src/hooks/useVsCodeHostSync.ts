@@ -128,7 +128,10 @@ export function useVsCodeHostSync(
 
       if (msg.command === 'syncState') {
         if (Array.isArray(msg.connections)) setConnections(msg.connections);
-        if (typeof msg.ddlQuery === 'string') await databaseManager.executeQuery(msg.ddlQuery);
+        if (typeof msg.ddlQuery === 'string') {
+          const connId = typeof msg.connectionId === 'string' ? msg.connectionId : undefined;
+          await databaseManager.executeQuery(msg.ddlQuery, { connectionId: connId });
+        }
       } else if (msg.command === 'updateEditorQuery') {
         const nextSql = typeof msg.initialQuery === 'string' ? msg.initialQuery : '';
         setTabs((prev) =>
