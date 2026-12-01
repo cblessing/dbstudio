@@ -121,21 +121,6 @@ export function useVsCodeHostSync(
   setIsCommandPaletteOpen: React.Dispatch<React.SetStateAction<boolean>>
 ) {
   useEffect(() => {
-    const initialHistory = getInjectedGlobal<string[]>('__VSCODE_DDL_HISTORY__');
-    if (!Array.isArray(initialHistory)) return;
-    (async () => {
-      for (const sql of initialHistory) {
-        if (typeof sql !== 'string') continue;
-        try {
-          await databaseManager.executeQuery(sql);
-        } catch (err) {
-          console.error('Failed to replay DDL statement', err);
-        }
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
       if (!isTrustedMessageOrigin(event.origin)) return;
       const msg = event.data;

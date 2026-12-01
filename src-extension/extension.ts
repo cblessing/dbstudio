@@ -10,6 +10,8 @@ import { handleSaveFileMessage } from './fileExport';
 export { LiveConnectionService };
 
 const CONNECTIONS_STORAGE_KEY = 'dbstudio.connections';
+const DDL_HISTORY_STORAGE_KEY = 'dbstudio.ddlHistory';
+const MAX_DDL_HISTORY = 500;
 
 interface EditorTabConfig {
   editorType: 'query' | 'erd' | 'table';
@@ -31,6 +33,10 @@ class ExtensionStateStore {
     this.globalState = globalState;
     const saved = globalState?.get<any[]>(CONNECTIONS_STORAGE_KEY);
     this.connections = Array.isArray(saved) ? stripConnectionSecrets(saved) : undefined;
+    const savedHistory = globalState?.get<string[]>(DDL_HISTORY_STORAGE_KEY);
+    this.ddlHistory = Array.isArray(savedHistory)
+      ? savedHistory.filter((s): s is string => typeof s === 'string').slice(-MAX_DDL_HISTORY)
+      : [];
   }
 
   public registerWebview(webview: vscode.Webview, disposables?: vscode.Disposable[]) {
@@ -55,6 +61,10 @@ class ExtensionStateStore {
     }
     if (ddlQuery) {
       this.ddlHistory.push(ddlQuery);
+      if (this.ddlHistory.length > MAX_DDL_HISTORY) {
+        this.ddlHistory = this.ddlHistory.slice(-MAX_DDL_HISTORY);
+      }
+      void this.globalState?.update(DDL_HISTORY_STORAGE_KEY, this.ddlHistory);
     }
 
     for (const wv of this.webviews) {

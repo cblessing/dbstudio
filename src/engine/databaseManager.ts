@@ -154,9 +154,14 @@ class DatabaseManager {
         const timeoutPromise = new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error('Database engine init timed out')), 3000)
         );
-        this.sqlJs = (await Promise.race([initSqlJs(), timeoutPromise])) as SqlJsStatic;
+        const sqlConfig =
+          typeof window !== 'undefined' && typeof document !== 'undefined' && document.baseURI
+            ? { locateFile: (file: string) => new URL(file, document.baseURI).href }
+            : undefined;
+        this.sqlJs = (await Promise.race([initSqlJs(sqlConfig), timeoutPromise])) as SqlJsStatic;
         this.db = new this.sqlJs.Database();
         this.bootstrapSchema();
+        this.replayInitialHistory();
         this.isInitialized = true;
       } catch (err) {
         console.warn('SQLite engine load error, falling back to in-memory engine:', err);
@@ -206,6 +211,17 @@ class DatabaseManager {
       ...ORACLE_HR_VIEWS,
       ...SQLSERVER_DBO_VIEWS,
     ]);
+  }
+
+  private replayInitialHistory(): void {
+    if (!this.db || typeof window === 'undefined') return;
+    const history = (window as unknown as Record<string, unknown>).__VSCODE_DDL_HISTORY__;
+    if (!Array.isArray(history)) return;
+    for (const sql of history) {
+      if (typeof sql !== 'string' || !sql.trim()) continue;
+      const { translatedQuery } = preprocessDialectQuery(sql);
+      runDdlStatement(this.db, translatedQuery, 'replayed statement');
+    }
   }
 
   private fallbackBootstrap(): void {

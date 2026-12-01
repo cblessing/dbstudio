@@ -364,11 +364,19 @@ test('extension persists sanitized connections in globalState and restores them 
       ],
     });
 
+    await (messageHandler as (msg: unknown) => Promise<void>)({
+      command: 'stateUpdate',
+      ddlQuery: "UPDATE `customers` SET `first_name` = 'PersistedName' WHERE `id` = 1;",
+    });
+
     const saved = persistedStore.get('dbstudio.connections') as Array<Record<string, any>>;
     assert.equal(saved.length, 1);
     assert.equal(saved[0].id, 'conn_pg_prod');
     assert.equal(saved[0].password, undefined, 'password must be stripped before persisting');
     assert.equal(saved[0].ssh.password, undefined, 'SSH secret must be stripped before persisting');
+    const savedHistory = persistedStore.get('dbstudio.ddlHistory') as string[];
+    assert.equal(savedHistory.length, 1);
+    assert.ok(savedHistory[0].includes('PersistedName'));
 
     // Simulate a full VS Code restart by clearing module cache and re-activating with the same globalState
     createdPanelHtml = '';
@@ -383,6 +391,8 @@ test('extension persists sanitized connections in globalState and restores them 
 
     assert.ok(createdPanelHtml.includes('window.__VSCODE_INITIAL_CONNECTIONS__'));
     assert.ok(createdPanelHtml.includes('conn_pg_prod'));
+    assert.ok(createdPanelHtml.includes('window.__VSCODE_DDL_HISTORY__'));
+    assert.ok(createdPanelHtml.includes('PersistedName'));
     assert.ok(!createdPanelHtml.includes('super-secret-password'));
   } finally {
     CjsModule._load = origLoad;
