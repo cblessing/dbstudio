@@ -2,6 +2,30 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.1.2] - Pre-Release
+
+### Fixed
+- **Primary-Key Row Updates & Deletes**: Replaced `LIMIT 1 OFFSET` row targeting with primary-key `WHERE` clauses (`buildUpdateRowSql`, `buildDeleteRowSql`) so inline edits and row deletes always modify the exact selected row across all SQL dialects, and automatically refresh `TableDetailsView` after mutations.
+- **Read-Only SQL Console Grid**: Disabled inline double-click cell editing and hid **Add Row** / **Duplicate Row** controls on read-only SQL Console result grids.
+- **Clipboard Rejection Guard**: Handled `navigator.clipboard.writeText` rejections cleanly to prevent unhandled promise errors in restricted contexts.
+
+### Testing
+- Expanded Playwright UI E2E suite to **17 tests** covering full Data Grid CRUD, multi-page pagination, Edit Columns, Truncate Table, Command Palette, keyboard shortcuts, and read-only grid guards.
+- Added unit tests for `liveBridge`, `rpcHandler`, `exportData`, and `tableManagement` (80 unit tests total) plus `npm run test:coverage`.
+
+## [1.1.1] - Pre-Release
+
+### Fixed
+- **SQL Console View Query Freeze (#6)**: Fixed an infinite auto-execute loop in `SqlEditor` when opening views or tables via `SELECT * FROM ...` that caused VS Code to become unresponsive, and aligned auto-execute loading/Stop state with manual execution.
+- **Table Details Redundant Refetch**: Stabilized `TableDetailsView` data loading using a callback ref and added proper loading state on initial open.
+- **Webview Panel Disposal**: Fixed an unhandled `Error: Webview is disposed` error when closing SQL Console or ER Diagram editor tabs.
+
+## [1.1.0] - Pre-Release
+
+### Fixed
+- **WSL & Remote Data Export**: Switched file export writes from synchronous `fs.writeFileSync` to VS Code's async `vscode.workspace.fs.writeFile`, added a safe `os.homedir()` fallback when no workspace folder is open, and wrapped save dialog handling in `try/catch` so exports work reliably in WSL, Remote-SSH, and Dev Containers.
+- **Safe Result Serialization & UI Feedback**: Added `BigInt`- and circular-reference-safe JSON serialization for CSV/JSON/SQL/Markdown exports and non-blocking UI status feedback in the result grid.
+
 ## [1.0.1] - Bug Fix Release
 
 ### Fixed

@@ -10,3 +10,6 @@ coverage/
 .certs/
 *.vsix
 .aistudio/
+test-results/
+playwright-report/
+.vscode-test/

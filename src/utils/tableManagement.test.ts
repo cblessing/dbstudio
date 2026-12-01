@@ -10,6 +10,10 @@ import {
   generateCreateTableSql,
   generateCreateViewTemplateSql,
   generateCreateProcedureTemplateSql,
+  buildRowWhereClause,
+  buildUpdateRowSql,
+  buildInsertRowSql,
+  buildDeleteRowSql,
 } from './tableManagement';
 
 test('generateDropTableSql outputs valid DROP TABLE statement', () => {
@@ -133,4 +137,34 @@ test('generateCreateViewTemplateSql and generateCreateProcedureTemplateSql produ
 
   const oraProc = generateCreateProcedureTemplateSql('hr', 'oracle');
   assert.ok(oraProc.includes('CREATE OR REPLACE PROCEDURE "HR"."NEW_PROCEDURE"'));
+});
+
+test('buildRowWhereClause, buildUpdateRowSql, buildInsertRowSql, and buildDeleteRowSql target PK safely', () => {
+  const cols = [
+    { name: 'customer_id', type: 'INTEGER', primaryKey: true, nullable: false },
+    { name: 'city', type: 'VARCHAR(50)', primaryKey: false, nullable: true },
+  ];
+
+  assert.equal(
+    buildRowWhereClause('customers', cols, 'postgres', 0, { customer_id: 42 }),
+    '"customer_id" = 42'
+  );
+  assert.ok(
+    buildRowWhereClause('customers', cols, 'sqlite', 2).includes(
+      'ORDER BY `customer_id` LIMIT 1 OFFSET 2'
+    )
+  );
+  assert.equal(
+    buildUpdateRowSql('customers', cols, 'sqlite', 0, 'city', 'Portland', { customer_id: 42 }),
+    'UPDATE `customers` SET `city` = \'Portland\' WHERE `customer_id` = 42;'
+  );
+  assert.equal(
+    buildInsertRowSql('customers', 'sqlite', { customer_id: 43, city: 'Boston', empty: '' }),
+    'INSERT INTO `customers` (`customer_id`, `city`) VALUES (43, \'Boston\');'
+  );
+  assert.equal(buildInsertRowSql('customers', 'sqlite', { empty: '' }), null);
+  assert.equal(
+    buildDeleteRowSql('customers', cols, 'sqlite', 0, { customer_id: 42 }),
+    'DELETE FROM `customers` WHERE `customer_id` = 42;'
+  );
 });

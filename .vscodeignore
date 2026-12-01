@@ -18,6 +18,12 @@ index.html
 .certs/**
 bun.lock
 AGENTS.md
+TESTING.md
+tests/**
+playwright.config.ts
+test-results/**
+playwright-report/**
+.vscode-test/**
 eslint.config.js
 compose.yaml
 podman-connections.json

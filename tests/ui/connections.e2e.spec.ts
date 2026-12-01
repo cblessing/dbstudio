@@ -1,0 +1,95 @@
+import { test, expect } from '@playwright/test';
+import fs from 'node:fs';
+import { createEmbeddedConnection } from './helpers';
+
+test.describe('Connection Manager, URI, Security & Import/Export Regression', () => {
+  test('parses Connection URI, toggles SSL/SSH cards, and validates DuckDB simplified card', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+
+    // 1. Open PostgreSQL config and test URI paste/parse + SSH Bastion toggle
+    await page.getByRole('button', { name: 'New Database Connection' }).click();
+    const picker = page.getByRole('dialog', { name: 'Create New Database Connection' });
+    await picker.getByText('PostgreSQL', { exact: true }).click();
+
+    const pgDialog = page.getByRole('dialog', { name: 'Configure PostgreSQL' });
+    await expect(pgDialog).toBeVisible();
+
+    // Paste a Connection URI and press Enter to apply
+    const uriInput = pgDialog.getByRole('textbox', { name: 'Connection URI' });
+    await uriInput.fill('postgres://admin:secret123@db.internal.test:5439/analytics?sslmode=require');
+    await uriInput.press('Enter');
+
+    await expect(pgDialog.getByRole('textbox', { name: 'Host' })).toHaveValue('db.internal.test');
+    await expect(pgDialog.getByRole('spinbutton', { name: 'Port' })).toHaveValue('5439');
+    await expect(pgDialog.getByRole('textbox', { name: 'Database' })).toHaveValue('analytics');
+    await expect(pgDialog.getByRole('textbox', { name: 'User' })).toHaveValue('admin');
+
+    // Open SSH Tunnel card and toggle it on
+    const sshCardBtn = pgDialog.getByRole('button', { name: /SSH Tunnel/i });
+    await sshCardBtn.click();
+    const sshToggle = pgDialog.getByRole('switch', { name: /SSH|Tunnel/i }).or(
+      pgDialog.locator('button[role="switch"]')
+    ).last();
+    await sshToggle.click();
+    await expect(pgDialog.getByText(/Bastion|SSH Host|Private Key/i).first()).toBeVisible();
+
+    await pgDialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // 2. Create DuckDB connection and run a query
+    await createEmbeddedConnection(page, 'DuckDB', 'E2E DuckDB');
+    const sqlInput = page.getByRole('textbox', { name: 'SQL Editor' });
+    await sqlInput.fill('SELECT COUNT(*) AS total FROM customers;');
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    await expect(page.locator('table thead')).toContainText('total');
+
+    expect(errors).toEqual([]);
+  });
+
+  test('edits, duplicates, exports, and imports connection profiles safely', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await createEmbeddedConnection(page, 'SQLite', 'Primary SQLite');
+
+    // Right-click connection -> Edit Connection
+    await page.getByText('Primary SQLite').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Edit Connection/i }).click();
+    const editDialog = page.getByRole('dialog', { name: /Edit .*Connection/i });
+    await expect(editDialog).toBeVisible();
+    await editDialog.getByRole('textbox', { name: 'Connection Name' }).fill('Renamed SQLite');
+    await editDialog.getByRole('button', { name: /Save|Connect/i }).last().click();
+    await expect(page.getByText('Renamed SQLite').first()).toBeVisible();
+
+    // Export Connections (JSON) -> verify valid JSON without passwords
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export Connections' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.json$/);
+    const jsonPath = await download.path();
+    const exported = JSON.parse(fs.readFileSync(jsonPath!, 'utf8'));
+    expect(Array.isArray(exported.connections)).toBe(true);
+    expect(exported.connections.length).toBeGreaterThanOrEqual(1);
+    for (const c of exported.connections) {
+      expect(c.password).toBeUndefined();
+    }
+
+    // Import Connections (JSON) -> verify importing a modified profile adds it cleanly
+    const importPayload = JSON.stringify({
+      version: 1,
+      connections: [{ ...exported.connections[0], name: 'Imported SQLite Profile' }],
+    });
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: 'connections-import.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(importPayload, 'utf8'),
+    });
+    await expect(page.getByText('Imported SQLite Profile').first()).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+});
