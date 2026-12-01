@@ -2,6 +2,20 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.2.0] - Stable Release
+
+Promotes all verified fixes and hardening from the `1.1.x` pre-release channel after completing the full 45-point v1 functional regression suite (#4).
+
+### Fixed
+- **WSL & Remote Data Export**: Switched file export writes from synchronous `fs.writeFileSync` to VS Code's async `vscode.workspace.fs.writeFile` with a safe `os.homedir()` fallback when no workspace folder is open, plus `BigInt`- and circular-reference-safe JSON serialization.
+- **SQL Console View Query Freeze (#6)**: Fixed an infinite auto-execute loop in `SqlEditor` when opening views or tables via `SELECT * FROM ...`, stabilized `TableDetailsView` data loading, and fixed unhandled `Error: Webview is disposed` errors when closing SQL Console or ER Diagram tabs.
+- **Primary-Key Row Updates & Deletes**: Replaced `LIMIT 1 OFFSET` row targeting with primary-key `WHERE` clauses (`buildUpdateRowSql`, `buildDeleteRowSql`) so inline edits and row deletes always modify the exact selected row across all SQL dialects, and automatically refresh `TableDetailsView` after mutations.
+- **Read-Only SQL Console Grid & Clipboard Guard**: Disabled inline double-click cell editing and hid **Add Row** / **Duplicate Row** controls on read-only SQL Console result grids, and guarded `navigator.clipboard.writeText` rejections cleanly.
+
+### Testing & CI/CD
+- Added 5-layer automated regression suite: ESLint/TypeScript (`npm run lint`), 81 unit tests with coverage (`npm test` / `npm run test:coverage`), 14 live multi-database + SSH bastion integration tests (`npm run test:integration`), 17 Playwright UI E2E tests (`npm run test:ui`), and 2-launch isolated VS Code extension host tests (`npm run test:vscode`).
+- Automated VS Code Marketplace publishing via GitHub Actions OIDC Trusted Publishing (`.github/workflows/ci.yml`).
+
 ## [1.1.2] - Pre-Release
 
 ### Fixed
