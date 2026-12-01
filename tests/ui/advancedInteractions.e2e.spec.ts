@@ -33,37 +33,54 @@ test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
     await page.getByRole('menuitem', { name: /Sort .* Descending/i }).click();
     await expect(page.locator('table tbody tr').first().locator('td').nth(1)).toContainText('15');
 
-    // 2. Open reviews table -> Add Row -> Copy Row JSON/SQL -> Delete Row via menu & toolbar
+    // 2. Open reviews table -> Stage Add Row + Save -> Copy Row JSON -> Stage Delete Row + Save
     await page.getByText('CRUD Grid SQLite').first().click();
     await page.getByText('reviews', { exact: true }).first().click();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
     const initialCount = await rows.count();
 
+    // Select a cell to enable bottom bar actions, then Add Row -> verify NOT NULL error surfacing -> fill required fields -> Save
+    await rows.first().locator('td').nth(1).click();
     await page.getByRole('button', { name: 'Add Row' }).click();
-    await expect(page.getByText(/Add New Row/i)).toBeVisible();
-    const modalInputs = page.locator('div.fixed input[type="text"]');
-    await modalInputs.nth(0).fill('999');
-    await modalInputs.nth(1).fill('1');
-    await modalInputs.nth(2).fill('1');
-    await modalInputs.nth(3).fill('5');
-    await modalInputs.nth(4).fill('Added via Playwright');
-    await modalInputs.nth(5).fill('2026-05-01 12:00:00');
-    await page.getByRole('button', { name: /Insert Row|Save Row|Add Row/i }).last().click();
+    await expect(rows).toHaveCount(initialCount + 1);
+    const addedRow = rows.last();
+    await addedRow.locator('td').nth(5).dblclick();
+    await addedRow.locator('td').nth(5).locator('input').fill('Added via Playwright');
+    await addedRow.locator('td').nth(5).locator('input').press('Enter');
+
+    // Saving with missing NOT NULL columns surfaces an error banner and preserves staged changes
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('alert')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+
+    // Fill required NOT NULL columns (product_id, customer_id, rating) and Save cleanly
+    for (const [colIdx, val] of [[2, '1'], [3, '1'], [4, '5']] as const) {
+      const cell = addedRow.locator('td').nth(colIdx);
+      await cell.dblclick();
+      await cell.locator('input').fill(val);
+      await cell.locator('input').press('Enter');
+    }
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
     await expect(rows).toHaveCount(initialCount + 1);
 
-    // Right-click row -> Copy Row as JSON, then Delete Row
+    // Right-click row -> Copy Row as JSON, then Delete Row + Save
     await rows.last().locator('td').nth(1).click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Copy Row as JSON/i }).click();
     await expect(page.getByText(/Copied row as JSON/i)).toBeVisible();
 
     await rows.last().locator('td').nth(1).click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Delete Row/i }).click();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
     await expect(rows).toHaveCount(initialCount);
 
-    // Select last row and delete via toolbar Delete button
-    await rows.last().click();
+    // Select last row and delete via bottom bar Delete Row + Save
+    await rows.last().locator('td').nth(1).click();
     await page.getByRole('button', { name: 'Delete Row' }).click();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
     await expect(rows).toHaveCount(initialCount - 1);
 
     // 3. Foreign Keys tab on orders table

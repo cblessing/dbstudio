@@ -14,7 +14,7 @@ import { DatabaseNavigator } from './components/database/DatabaseNavigator';
 import { SqlEditor } from './components/editor/SqlEditor';
 import { TableDetailsView } from './components/views/TableDetailsView';
 import { ERDiagramViewer } from './components/diagram/ERDiagramViewer';
-import { generateDropTableSql, generateTruncateTableSql, generateDropColumnSql, buildUpdateRowSql, buildInsertRowSql, buildDeleteRowSql } from './utils/tableManagement';
+import { generateDropTableSql, generateTruncateTableSql, generateDropColumnSql } from './utils/tableManagement';
 import { downloadFile, postVsCodeMessage } from './utils/exportData';
 import { buildLiveTableFetchSql } from './utils/navigatorObjects';
 import { executeLiveQuery, isNetworkDatabaseType } from './utils/liveBridge';
@@ -204,19 +204,14 @@ export default function App() {
       : databaseManager.getTableData(tableName, 1000, offset);
   };
 
-  const getActiveTableName = () => (activeTab.tableName ? activeTab.tableName : 'customers');
   const activeDialect = resolveDialect(tabConnection, activeConnection);
 
-  const handleUpdateRow = (rowIndex: number, colName: string, newValue: any, row?: Record<string, any>) =>
-    handleExecuteQuery(buildUpdateRowSql(getActiveTableName(), currentTableDef.columns, activeDialect, rowIndex, colName, newValue, row)).then(() => {});
-
-  const handleAddRow = async (newRow: Record<string, any>) => {
-    const sql = buildInsertRowSql(getActiveTableName(), activeDialect, newRow);
-    if (sql) await handleExecuteQuery(sql);
+  const handleCommitStatements = async (statements: string[]) => {
+    for (const sql of statements) {
+      const res = await handleExecuteQuery(sql);
+      if (res.error) throw new Error(res.error);
+    }
   };
-
-  const handleDeleteRow = (rowIndex: number, row?: Record<string, any>) =>
-    handleExecuteQuery(buildDeleteRowSql(getActiveTableName(), currentTableDef.columns, activeDialect, rowIndex, row)).then(() => {});
 
   const handleDownloadDatabase = () => {
     if (!activeConnection) return;
@@ -401,10 +396,9 @@ export default function App() {
       return (
         <TableDetailsView
           table={currentTableDef}
+          dialect={activeDialect}
           onFetchTableData={handleFetchTableData}
-          onUpdateRow={handleUpdateRow}
-          onAddRow={handleAddRow}
-          onDeleteRow={handleDeleteRow}
+          onCommitStatements={handleCommitStatements}
         />
       );
     }

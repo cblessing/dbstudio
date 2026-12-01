@@ -76,9 +76,11 @@ test.describe('Database Studio Webview UI Regression', () => {
     // Sort by clicking column header
     await page.locator('table thead th').nth(1).click();
 
-    // Copy TSV
-    await page.getByRole('button', { name: 'Copy to Clipboard' }).click();
-    await expect(page.getByText(/Copied to clipboard/i)).toBeVisible();
+    // Top toolbar Copy button is removed; copy works via cell context menu
+    await expect(page.getByRole('button', { name: 'Copy to Clipboard' })).toHaveCount(0);
+    await page.locator('table tbody tr').first().locator('td').nth(1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Copy Cell Value/i }).click();
+    await expect(page.getByText(/Copied cell value/i)).toBeVisible();
 
     // Export dropdown & CSV download verification
     await page.getByRole('button', { name: 'Export Data' }).click();
