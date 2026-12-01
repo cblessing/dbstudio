@@ -251,6 +251,23 @@ export const DataGrid: React.FC<DataGridProps> = ({
     setEditingCell(null);
   };
 
+  const handleTabEdit = (direction: 1 | -1) => {
+    if (!editingCell) return;
+    const target = allDisplayRows.find((r) => r.rowKey === editingCell.rowKey);
+    if (target) {
+      setStaged((prev) => stageCellEdit(prev, target, editingCell.col, editValue));
+    }
+    const nextColIdx = columns.indexOf(editingCell.col) + direction;
+    if (target && nextColIdx >= 0 && nextColIdx < columns.length) {
+      const nextCol = columns[nextColIdx];
+      setSelectedCell({ rowKey: target.rowKey, col: nextCol });
+      setEditingCell({ rowKey: target.rowKey, col: nextCol });
+      setEditValue(formatCellDisplay(target.values[nextCol]));
+      return;
+    }
+    setEditingCell(null);
+  };
+
   const appendStagedRow = (values: Record<string, any>, focusCol: string) => {
     const rowKey = `new-${nextAddedId}`;
     setNextAddedId((n) => n + 1);
@@ -412,6 +429,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
           onEditValueChange={setEditValue}
           onSaveEdit={commitInlineEdit}
           onCancelEdit={() => setEditingCell(null)}
+          onTabEdit={handleTabEdit}
           onInspectCell={(col, value) => setInspectCell({ col, value })}
         />
       </div>

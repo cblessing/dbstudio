@@ -48,6 +48,7 @@ export function DataGridTable({
   onEditValueChange,
   onSaveEdit,
   onCancelEdit,
+  onTabEdit,
   onInspectCell,
 }: {
   columns: string[];
@@ -73,6 +74,7 @@ export function DataGridTable({
   onEditValueChange: (val: string) => void;
   onSaveEdit: () => void;
   onCancelEdit: () => void;
+  onTabEdit?: (direction: 1 | -1) => void;
   onInspectCell: (col: string, val: any) => void;
 }) {
   if (columns.length === 0) {
@@ -180,6 +182,7 @@ export function DataGridTable({
                         onEditValueChange={onEditValueChange}
                         onSaveEdit={onSaveEdit}
                         onCancelEdit={onCancelEdit}
+                        onTabEdit={onTabEdit}
                         onInspect={onInspectCell}
                       />
                     </td>

@@ -140,15 +140,21 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await firstCommentCell.click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Edit Cell/i }).click();
     await expect(firstCommentCell.locator('input')).toBeVisible();
+    // Pressing Escape cancels without staging
+    await firstCommentCell.locator('input').fill('Should be discarded on Escape');
     await firstCommentCell.locator('input').press('Escape');
+    await expect(firstCommentCell.locator('input')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
 
+    // Clicking away (blur) stages the edited cell value and closes the input
     await firstCommentCell.click();
     await expect(page.getByRole('button', { name: 'Edit Cell' })).toBeEnabled();
     await page.getByRole('button', { name: 'Edit Cell' }).click();
     const cellInput = firstCommentCell.locator('input');
     await expect(cellInput).toBeVisible();
     await cellInput.fill('Edited in SQL Console');
-    await cellInput.press('Enter');
+    await rows.first().locator('td').nth(1).click();
+    await expect(firstCommentCell.locator('input')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
     await page.getByRole('button', { name: 'Save Changes' }).click();
     await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
