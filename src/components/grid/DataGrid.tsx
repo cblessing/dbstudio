@@ -1,19 +1,15 @@
 import React, { useState, useMemo } from 'react';
-import {
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
-} from 'lucide-react';
+import { AlertCircle, X } from 'lucide-react';
+import { ColumnDefinition, DatabaseType } from '../../types/database';
 import { downloadFile } from '../../utils/exportData';
 import { ContextMenu, ContextMenuItem } from '../dialogs/ContextMenu';
 import {
   ExportFormat,
   formatCellDisplay,
-  filterAndSortGridRows,
+  filterAndSortDisplayRows,
   serializeExportData,
 } from './dataGridUtils';
 import {
-  GridCellContent,
   buildGridHeaderContextMenuItems,
   buildGridRowContextMenuItems,
 } from './dataGridMenus';
@@ -21,219 +17,200 @@ import {
   DataGridToolbar,
   DataGridPaginationFooter,
   CellInspectorModal,
-  AddRowModal,
 } from './DataGridControls';
+import { DataGridTable } from './DataGridTable';
+import {
+  EMPTY_STAGED_CHANGES,
+  GridDisplayRow,
+  StagedGridChanges,
+  buildDisplayRows,
+  buildStagedCommitStatements,
+  buildStagedDuplicateRow,
+  buildStagedEmptyRow,
+  countPendingChanges,
+  isAutoIncrementColumn,
+  stageCellEdit,
+  stageRowDelete,
+} from './stagedGridEditing';
 
-interface DataGridProps {
+export interface DataGridProps {
   columns: string[];
   rows: Record<string, any>[];
   tableName?: string;
+  schemaColumns?: ColumnDefinition[];
+  dialect?: DatabaseType;
   executionTimeMs?: number;
   fetchTimeMs?: number;
   hasMore?: boolean;
   onLoadMore?: () => Promise<void> | void;
   onRefresh?: () => void;
-  onUpdateRow?: (rowIndex: number, colName: string, newValue: any, row?: Record<string, any>) => void;
-  onAddRow?: (newRow: Record<string, any>) => void;
-  onDeleteRow?: (rowIndex: number, row?: Record<string, any>) => void;
+  onCommitChanges?: (statements: string[]) => Promise<void>;
 }
 
-function DataGridTable({
-  columns,
-  paginatedRows,
-  currentPage,
-  pageSize,
-  sortColumn,
-  sortDirection,
-  selectedRowIndex,
-  editingCell,
-  editValue,
-  onHeaderClick,
-  onHeaderContextMenu,
-  onSelectRow,
-  onRowContextMenu,
-  onStartEditing,
-  onEditValueChange,
-  onSaveEdit,
-  onCancelEdit,
-  onInspectCell,
-}: {
-  columns: string[];
-  paginatedRows: Record<string, any>[];
-  currentPage: number;
-  pageSize: number;
-  sortColumn: string | null;
-  sortDirection: 'ASC' | 'DESC' | null;
-  selectedRowIndex: number | null;
-  editingCell: { rowIdx: number; col: string } | null;
-  editValue: string;
-  onHeaderClick: (col: string) => void;
-  onHeaderContextMenu: (e: React.MouseEvent, col: string) => void;
-  onSelectRow: (idx: number) => void;
-  onRowContextMenu: (
-    e: React.MouseEvent,
-    row: Record<string, any>,
-    rowIdx: number,
-    col?: string
-  ) => void;
-  onStartEditing: (rowIdx: number, col: string, val: any) => void;
-  onEditValueChange: (val: string) => void;
-  onSaveEdit: () => void;
-  onCancelEdit: () => void;
-  onInspectCell: (col: string, val: any) => void;
-}) {
-  if (columns.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full text-[#858585] p-6">
-        <p>No columns returned or empty query.</p>
-      </div>
-    );
-  }
+function pickInitialFocusColumn(columns: string[], schemaColumns?: ColumnDefinition[]): string {
+  if (!schemaColumns) return columns[0] ?? '';
+  const nonAuto = columns.find((col) => {
+    const def = schemaColumns.find((c) => c.name.toLowerCase() === col.toLowerCase());
+    return !def || !isAutoIncrementColumn(def);
+  });
+  return nonAuto ?? columns[0] ?? '';
+}
 
-  const renderSortIcon = (col: string) => {
-    if (sortColumn !== col) {
-      return <ArrowUpDown className="w-3 h-3 opacity-30 hover:opacity-100" />;
-    }
-    return sortDirection === 'ASC' ? (
-      <ArrowUp className="w-3 h-3 text-[#007acc]" />
-    ) : (
-      <ArrowDown className="w-3 h-3 text-[#007acc]" />
-    );
-  };
+function nextSortState(
+  currentCol: string | null,
+  currentDir: 'ASC' | 'DESC' | null,
+  clickedCol: string
+): { col: string | null; dir: 'ASC' | 'DESC' | null } {
+  if (currentCol !== clickedCol) return { col: clickedCol, dir: 'ASC' };
+  if (currentDir === 'ASC') return { col: clickedCol, dir: 'DESC' };
+  return { col: null, dir: null };
+}
 
+function SaveErrorBanner({ error, onDismiss }: { error: string; onDismiss: () => void }) {
   return (
-    <table className="w-full border-collapse font-mono text-xs text-left">
-      <thead className="sticky top-0 bg-[#2d2d2d] z-10 border-b border-[#3c3c3c] select-none">
-        <tr>
-          <th className="w-12 px-2 py-1.5 text-center text-[#858585] border-r border-[#3c3c3c] font-sans font-normal text-[11px]">
-            #
-          </th>
-          {columns.map((col) => (
-            <th
-              key={col}
-              onClick={() => onHeaderClick(col)}
-              onContextMenu={(e) => onHeaderContextMenu(e, col)}
-              className="px-3 py-1.5 border-r border-[#3c3c3c] text-[#cccccc] hover:bg-[#383838] cursor-pointer transition-colors whitespace-nowrap"
-              title="Click to sort, Right-click for column actions"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-white">{col}</span>
-                <span className="text-[#858585]">{renderSortIcon(col)}</span>
-              </div>
-            </th>
-          ))}
-        </tr>
-      </thead>
-
-      <tbody>
-        {paginatedRows.length === 0 ? (
-          <tr>
-            <td
-              colSpan={columns.length + 1}
-              className="p-8 text-center text-[#858585] font-sans"
-            >
-              No matching records found.
-            </td>
-          </tr>
-        ) : (
-          paginatedRows.map((row, rowIdx) => {
-            const globalRowIdx = (currentPage - 1) * pageSize + rowIdx;
-            const isSelected = selectedRowIndex === globalRowIdx;
-            const stripeClass =
-              rowIdx % 2 === 0
-                ? 'bg-[#1e1e1e] hover:bg-[#2a2d2e]'
-                : 'bg-[#222222] hover:bg-[#2a2d2e]';
-
-            return (
-              <tr
-                key={globalRowIdx}
-                onClick={() => onSelectRow(globalRowIdx)}
-                onContextMenu={(e) => onRowContextMenu(e, row, globalRowIdx)}
-                className={`border-b border-[#2d2d2d] transition-colors ${
-                  isSelected ? 'bg-[#04395e] text-white' : stripeClass
-                }`}
-              >
-                <td className="px-2 py-1 text-center text-[#6e6e6e] border-r border-[#2d2d2d] select-none font-sans text-[11px]">
-                  {globalRowIdx + 1}
-                </td>
-
-                {columns.map((col) => {
-                  const isEditingThis =
-                    editingCell?.rowIdx === globalRowIdx && editingCell.col === col;
-                  return (
-                    <td
-                      key={col}
-                      onDoubleClick={() => onStartEditing(globalRowIdx, col, row[col])}
-                      onContextMenu={(e) => onRowContextMenu(e, row, globalRowIdx, col)}
-                      className="px-3 py-1 border-r border-[#2d2d2d] max-w-xs truncate cursor-cell relative group"
-                      title="Double-click to edit cell, Right-click for row/cell actions"
-                    >
-                      <GridCellContent
-                        col={col}
-                        cellValue={row[col]}
-                        isEditing={isEditingThis}
-                        editValue={editValue}
-                        onEditValueChange={onEditValueChange}
-                        onSaveEdit={onSaveEdit}
-                        onCancelEdit={onCancelEdit}
-                        onInspect={onInspectCell}
-                      />
-                    </td>
-                  );
-                })}
-              </tr>
-            );
-          })
-        )}
-      </tbody>
-    </table>
+    <div
+      role="alert"
+      className="bg-rose-950/80 border-b border-rose-800 text-rose-200 px-3 py-1.5 flex items-center justify-between gap-2 text-xs"
+    >
+      <div className="flex items-center gap-1.5 min-w-0">
+        <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+        <span className="truncate font-mono">{error}</span>
+      </div>
+      <button
+        onClick={onDismiss}
+        className="text-rose-300 hover:text-white shrink-0"
+        aria-label="Dismiss save error"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
   );
 }
 
-function resolveOptional<T>(enabled: unknown, value: T): T | undefined {
-  return enabled ? value : undefined;
+function DataGridStatusBanners({
+  copyNotification,
+  saveError,
+  onDismissError,
+}: {
+  copyNotification: string | null;
+  saveError: string | null;
+  onDismissError: () => void;
+}) {
+  return (
+    <>
+      {copyNotification && (
+        <div className="bg-emerald-600 text-white px-3 py-1 text-center font-medium transition-all">
+          {copyNotification}
+        </div>
+      )}
+      {saveError && <SaveErrorBanner error={saveError} onDismiss={onDismissError} />}
+    </>
+  );
 }
 
-function buildEmptyRowDraft(columns: string[]): Record<string, any> {
-  const draft: Record<string, any> = {};
-  columns.forEach((col) => {
-    draft[col] = '';
-  });
-  return draft;
+function DataGridOverlays({
+  inspectCell,
+  contextMenu,
+  onCloseInspector,
+  onCopyInspector,
+  onCloseContextMenu,
+}: {
+  inspectCell: { col: string; value: any } | null;
+  contextMenu: { x: number; y: number; items: ContextMenuItem[] } | null;
+  onCloseInspector: () => void;
+  onCopyInspector: (val: string) => void;
+  onCloseContextMenu: () => void;
+}) {
+  return (
+    <>
+      {inspectCell && (
+        <CellInspectorModal
+          inspectCell={inspectCell}
+          onClose={onCloseInspector}
+          onCopy={onCopyInspector}
+        />
+      )}
+      {contextMenu && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={contextMenu.items}
+          onClose={onCloseContextMenu}
+        />
+      )}
+    </>
+  );
+}
+
+function canEnableAddRow(isEditable: boolean, hasSelection: boolean, rowCount: number): boolean {
+  if (!isEditable) return false;
+  return hasSelection || rowCount === 0;
 }
 
 export const DataGrid: React.FC<DataGridProps> = ({
   columns,
   rows: initialRows,
   tableName = 'result_set',
+  schemaColumns,
+  dialect = 'sqlite',
   executionTimeMs = 1.2,
   fetchTimeMs = 0.5,
   hasMore = false,
   onLoadMore,
   onRefresh,
-  onUpdateRow,
-  onAddRow,
-  onDeleteRow,
+  onCommitChanges,
 }) => {
+  const [prevRowsRef, setPrevRowsRef] = useState(initialRows);
+  const [prevTableName, setPrevTableName] = useState(tableName);
+  const [staged, setStaged] = useState<StagedGridChanges>(EMPTY_STAGED_CHANGES);
+  const [nextAddedId, setNextAddedId] = useState(1);
   const [searchFilter, setSearchFilter] = useState('');
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'ASC' | 'DESC' | null>(null);
   const [pageSize, setPageSize] = useState(25);
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [selectedRowIndex, setSelectedRowIndex] = useState<number | null>(null);
-  const [editingCell, setEditingCell] = useState<{ rowIdx: number; col: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [selectedCell, setSelectedCell] = useState<{ rowKey: string; col: string } | null>(null);
+  const [editingCell, setEditingCell] = useState<{ rowKey: string; col: string } | null>(null);
   const [editValue, setEditValue] = useState<string>('');
   const [inspectCell, setInspectCell] = useState<{ col: string; value: any } | null>(null);
   const [copyNotification, setCopyNotification] = useState<string | null>(null);
   const [exportDropdownOpen, setExportDropdownOpen] = useState(false);
-  const [isAddingRow, setIsAddingRow] = useState(false);
-  const [newRowDraft, setNewRowDraft] = useState<Record<string, any>>({});
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
     items: ContextMenuItem[];
   } | null>(null);
+
+  if (initialRows !== prevRowsRef || tableName !== prevTableName) {
+    setPrevRowsRef(initialRows);
+    setPrevTableName(tableName);
+    setStaged(EMPTY_STAGED_CHANGES);
+    setSelectedCell(null);
+    setEditingCell(null);
+    setSaveError(null);
+  }
+
+  const isEditable = Boolean(onCommitChanges);
+  const allDisplayRows = useMemo(() => buildDisplayRows(initialRows, staged), [initialRows, staged]);
+  const filteredAndSortedRows = useMemo(
+    () => filterAndSortDisplayRows(allDisplayRows, searchFilter, sortColumn, sortDirection),
+    [allDisplayRows, searchFilter, sortColumn, sortDirection]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / pageSize));
+  const paginatedRows = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredAndSortedRows.slice(start, start + pageSize);
+  }, [filteredAndSortedRows, currentPage, pageSize]);
+
+  const selectedRow = useMemo(
+    () => (selectedCell ? allDisplayRows.find((r) => r.rowKey === selectedCell.rowKey) ?? null : null),
+    [allDisplayRows, selectedCell]
+  );
+  const pendingCount = countPendingChanges(staged);
 
   const copyToClipboard = (text: string, notificationMessage?: string) => {
     void navigator.clipboard?.writeText(text).catch(() => {});
@@ -246,7 +223,6 @@ export const DataGrid: React.FC<DataGridProps> = ({
   const handleHeaderContextMenu = (e: React.MouseEvent, col: string) => {
     e.preventDefault();
     e.stopPropagation();
-
     const items = buildGridHeaderContextMenuItems(
       col,
       (nextCol, nextDir) => {
@@ -259,74 +235,102 @@ export const DataGrid: React.FC<DataGridProps> = ({
     setContextMenu({ x: e.clientX, y: e.clientY, items });
   };
 
-  const duplicateRowRecord = (row: Record<string, any>) => {
-    if (!onAddRow) return;
-    const clone = { ...row };
-    if (typeof clone.id === 'number') {
-      clone.id = Date.now();
+  const startEditing = (row: GridDisplayRow, col: string) => {
+    if (!isEditable || row.isDeleted) return;
+    setSelectedCell({ rowKey: row.rowKey, col });
+    setEditingCell({ rowKey: row.rowKey, col });
+    setEditValue(formatCellDisplay(row.values[col]));
+  };
+
+  const commitInlineEdit = () => {
+    if (!editingCell) return;
+    const target = allDisplayRows.find((r) => r.rowKey === editingCell.rowKey);
+    if (target) {
+      setStaged((prev) => stageCellEdit(prev, target, editingCell.col, editValue));
     }
-    onAddRow(clone);
+    setEditingCell(null);
+  };
+
+  const appendStagedRow = (values: Record<string, any>, focusCol: string) => {
+    const rowKey = `new-${nextAddedId}`;
+    setNextAddedId((n) => n + 1);
+    setStaged((prev) => ({ ...prev, addedRows: [...prev.addedRows, { rowKey, values }] }));
+    setCurrentPage(Math.max(1, Math.ceil((filteredAndSortedRows.length + 1) / pageSize)));
+    setSelectedCell({ rowKey, col: focusCol });
+    setEditingCell(null);
+  };
+
+  const handleAddRow = () => {
+    if (!isEditable) return;
+    const values = buildStagedEmptyRow(columns, schemaColumns, allDisplayRows.map((r) => r.values));
+    appendStagedRow(values, pickInitialFocusColumn(columns, schemaColumns));
+  };
+
+  const handleDuplicateRow = (sourceRow?: GridDisplayRow) => {
+    const target = sourceRow ?? selectedRow;
+    if (!isEditable || !target) return;
+    const allValues = allDisplayRows.map((r) => r.values);
+    const values = buildStagedDuplicateRow(target.values, columns, schemaColumns, allValues);
+    appendStagedRow(values, selectedCell?.col ?? pickInitialFocusColumn(columns, schemaColumns));
+  };
+
+  const handleDeleteRow = (targetRow?: GridDisplayRow) => {
+    const target = targetRow ?? selectedRow;
+    if (!isEditable || !target) return;
+    setStaged((prev) => stageRowDelete(prev, target));
+    setEditingCell(null);
+    if (target.kind === 'added') setSelectedCell(null);
+  };
+
+  const handleSaveChanges = async () => {
+    if (!onCommitChanges || pendingCount === 0 || isSaving) return;
+    setSaveError(null);
+    const statements = buildStagedCommitStatements(
+      tableName,
+      schemaColumns ?? [],
+      dialect,
+      initialRows,
+      staged
+    );
+    if (statements.length === 0) {
+      setStaged(EMPTY_STAGED_CHANGES);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await onCommitChanges(statements);
+      setStaged(EMPTY_STAGED_CHANGES);
+      setSelectedCell(null);
+      setEditingCell(null);
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleRowContextMenu = (
     e: React.MouseEvent,
-    row: Record<string, any>,
+    row: GridDisplayRow,
     globalRowIdx: number,
     col?: string
   ) => {
     e.preventDefault();
     e.stopPropagation();
-    setSelectedRowIndex(globalRowIdx);
+    setSelectedCell({ rowKey: row.rowKey, col: col ?? columns[0] ?? '' });
 
     const items = buildGridRowContextMenuItems({
-      row,
+      row: row.values,
       globalRowIdx,
       col,
       tableName,
       columns,
       onCopy: copyToClipboard,
       onInspectCell: (c, value) => setInspectCell({ col: c, value }),
-      onDuplicateRow: onAddRow ? duplicateRowRecord : undefined,
-      onDeleteRow: onDeleteRow ? (idx) => onDeleteRow(idx, row) : undefined,
+      onDuplicateRow: isEditable ? () => handleDuplicateRow(row) : undefined,
+      onDeleteRow: isEditable ? () => handleDeleteRow(row) : undefined,
     });
-
     setContextMenu({ x: e.clientX, y: e.clientY, items });
-  };
-
-  const handleHeaderClick = (col: string) => {
-    if (sortColumn !== col) {
-      setSortColumn(col);
-      setSortDirection('ASC');
-    } else if (sortDirection === 'ASC') {
-      setSortDirection('DESC');
-    } else {
-      setSortColumn(null);
-      setSortDirection(null);
-    }
-  };
-
-  const filteredAndSortedRows = useMemo(
-    () => filterAndSortGridRows(initialRows, searchFilter, sortColumn, sortDirection),
-    [initialRows, searchFilter, sortColumn, sortDirection]
-  );
-
-  const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / pageSize));
-  const paginatedRows = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredAndSortedRows.slice(start, start + pageSize);
-  }, [filteredAndSortedRows, currentPage, pageSize]);
-
-  const startEditing = (rowIdx: number, col: string, currentVal: any) => {
-    if (!onUpdateRow) return;
-    setEditingCell({ rowIdx, col });
-    setEditValue(formatCellDisplay(currentVal));
-  };
-
-  const saveEdit = () => {
-    if (!editingCell) return;
-    const targetRow = filteredAndSortedRows[editingCell.rowIdx];
-    onUpdateRow?.(editingCell.rowIdx, editingCell.col, editValue, targetRow);
-    setEditingCell(null);
   };
 
   const handleExport = (format: ExportFormat) => {
@@ -334,29 +338,16 @@ export const DataGrid: React.FC<DataGridProps> = ({
     setCopyNotification(`Preparing ${format.toUpperCase()} export...`);
     setTimeout(() => {
       try {
-        const { content, mimeType, ext } = serializeExportData(
-          format,
-          tableName,
-          columns,
-          filteredAndSortedRows
-        );
+        const exportRows = filteredAndSortedRows.map((r) => r.values);
+        const { content, mimeType, ext } = serializeExportData(format, tableName, columns, exportRows);
         downloadFile(`${tableName}_export.${ext}`, content, mimeType);
-        setCopyNotification(`Export ready (${filteredAndSortedRows.length} rows)`);
+        setCopyNotification(`Export ready (${exportRows.length} rows)`);
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setCopyNotification(`Export failed: ${msg}`);
+        setCopyNotification(`Export failed: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         setTimeout(() => setCopyNotification(null), 2500);
       }
     }, 0);
-  };
-
-  const copyAsTsv = () => {
-    const tsv = [
-      columns.join('\t'),
-      ...filteredAndSortedRows.map((r) => columns.map((c) => r[c] ?? '').join('\t')),
-    ].join('\n');
-    copyToClipboard(tsv, 'Copied to clipboard (TSV)');
   };
 
   const handleNextPage = async () => {
@@ -364,29 +355,18 @@ export const DataGrid: React.FC<DataGridProps> = ({
       setCurrentPage((p) => p + 1);
       return;
     }
-    const canFetchNextBatch = hasMore && Boolean(onLoadMore) && !isLoadingMore;
-    if (!canFetchNextBatch) return;
-
+    if (!hasMore || !onLoadMore || isLoadingMore) return;
     const nextPage = totalPages + 1;
     setIsLoadingMore(true);
     try {
-      await onLoadMore!();
+      await onLoadMore();
       setCurrentPage(nextPage);
     } finally {
       setIsLoadingMore(false);
     }
   };
 
-  const handleStartAddRow = () => {
-    setNewRowDraft(buildEmptyRowDraft(columns));
-    setIsAddingRow(true);
-  };
-
-  const handleDeleteSelected = () => {
-    if (selectedRowIndex === null) return;
-    onDeleteRow?.(selectedRowIndex, filteredAndSortedRows[selectedRowIndex]);
-    setSelectedRowIndex(null);
-  };
+  const hasSelection = Boolean(selectedRow && selectedCell);
 
   return (
     <div className="flex flex-col h-full bg-[#1e1e1e] text-[#cccccc] font-sans text-xs select-none">
@@ -394,22 +374,18 @@ export const DataGrid: React.FC<DataGridProps> = ({
         searchFilter={searchFilter}
         onSearchChange={setSearchFilter}
         filteredCount={filteredAndSortedRows.length}
-        totalCount={initialRows.length}
+        totalCount={allDisplayRows.length}
         onRefresh={onRefresh}
-        onStartAddRow={resolveOptional(onAddRow, handleStartAddRow)}
-        canDeleteSelected={selectedRowIndex !== null && Boolean(onDeleteRow)}
-        onDeleteSelected={handleDeleteSelected}
-        onCopyTsv={copyAsTsv}
         exportDropdownOpen={exportDropdownOpen}
         onToggleExportDropdown={() => setExportDropdownOpen(!exportDropdownOpen)}
         onExport={handleExport}
       />
 
-      {copyNotification && (
-        <div className="bg-emerald-600 text-white px-3 py-1 text-center font-medium transition-all">
-          {copyNotification}
-        </div>
-      )}
+      <DataGridStatusBanners
+        copyNotification={copyNotification}
+        saveError={saveError}
+        onDismissError={() => setSaveError(null)}
+      />
 
       <div className="flex-1 overflow-auto bg-[#1e1e1e] relative">
         <DataGridTable
@@ -419,16 +395,21 @@ export const DataGrid: React.FC<DataGridProps> = ({
           pageSize={pageSize}
           sortColumn={sortColumn}
           sortDirection={sortDirection}
-          selectedRowIndex={selectedRowIndex}
+          selectedCell={selectedCell}
           editingCell={editingCell}
           editValue={editValue}
-          onHeaderClick={handleHeaderClick}
+          isEditable={isEditable}
+          onHeaderClick={(col) => {
+            const next = nextSortState(sortColumn, sortDirection, col);
+            setSortColumn(next.col);
+            setSortDirection(next.dir);
+          }}
           onHeaderContextMenu={handleHeaderContextMenu}
-          onSelectRow={setSelectedRowIndex}
+          onSelectCell={(rowKey, col) => setSelectedCell({ rowKey, col })}
           onRowContextMenu={handleRowContextMenu}
           onStartEditing={startEditing}
           onEditValueChange={setEditValue}
-          onSaveEdit={saveEdit}
+          onSaveEdit={commitInlineEdit}
           onCancelEdit={() => setEditingCell(null)}
           onInspectCell={(col, value) => setInspectCell({ col, value })}
         />
@@ -449,40 +430,34 @@ export const DataGrid: React.FC<DataGridProps> = ({
         }}
         onPrevPage={() => setCurrentPage((p) => Math.max(1, p - 1))}
         onNextPage={handleNextPage}
+        editActions={{
+          isEditable,
+          hasSelection,
+          canAddRow: canEnableAddRow(isEditable, hasSelection, allDisplayRows.length),
+          pendingCount,
+          isSaving,
+          onSaveChanges: handleSaveChanges,
+          onCancelChanges: () => {
+            setStaged(EMPTY_STAGED_CHANGES);
+            setEditingCell(null);
+            setSaveError(null);
+          },
+          onEditCell: () => {
+            if (selectedRow && selectedCell) startEditing(selectedRow, selectedCell.col);
+          },
+          onAddRow: handleAddRow,
+          onDuplicateRow: () => handleDuplicateRow(),
+          onDeleteRow: () => handleDeleteRow(),
+        }}
       />
 
-      {inspectCell && (
-        <CellInspectorModal
-          inspectCell={inspectCell}
-          onClose={() => setInspectCell(null)}
-          onCopy={(text) => copyToClipboard(text)}
-        />
-      )}
-
-      {isAddingRow && (
-        <AddRowModal
-          tableName={tableName}
-          columns={columns}
-          draft={newRowDraft}
-          onDraftChange={(col, val) =>
-            setNewRowDraft((prev) => ({ ...prev, [col]: val }))
-          }
-          onClose={() => setIsAddingRow(false)}
-          onSave={() => {
-            onAddRow?.(newRowDraft);
-            setIsAddingRow(false);
-          }}
-        />
-      )}
-
-      {contextMenu && (
-        <ContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          items={contextMenu.items}
-          onClose={() => setContextMenu(null)}
-        />
-      )}
+      <DataGridOverlays
+        inspectCell={inspectCell}
+        contextMenu={contextMenu}
+        onCloseInspector={() => setInspectCell(null)}
+        onCopyInspector={(val) => copyToClipboard(val, 'Copied full value')}
+        onCloseContextMenu={() => setContextMenu(null)}
+      />
     </div>
   );
 };

@@ -48,7 +48,7 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     expect(errors).toEqual([]);
   });
 
-  test('supports Data Grid Cell Inspector, Add Row modal, and page size switching', async ({ page }) => {
+  test('supports Data Grid Cell Inspector, bottom Add Row staging, Cancel discard, and page size switching', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
@@ -58,7 +58,20 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     // Open customers table via View Data
     await page.getByText('Grid Mutation SQLite').first().click();
     await page.getByText('customers', { exact: true }).first().click();
-    await expect(page.locator('table tbody tr').first()).toBeVisible();
+    const rows = page.locator('table tbody tr');
+    await expect(rows.first()).toBeVisible();
+    const initialCount = await rows.count();
+
+    // Top toolbar should not have Copy button
+    await expect(page.getByRole('button', { name: 'Copy to Clipboard' })).toHaveCount(0);
+
+    // Bottom bar buttons start disabled by default before selecting a cell
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel Changes' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Edit Cell' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add Row' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Duplicate Row' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Delete Row' })).toBeDisabled();
 
     // Open Cell Inspector modal via Inspect cell value button
     const inspectBtn = page.getByRole('button', { name: 'Inspect cell value' }).first();
@@ -72,48 +85,71 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
       await pageSizeSelect.selectOption('10');
     }
 
-    // Open Add Row modal and close cleanly
+    // Select a cell -> enables row actions; Add Row stages a row with auto-increment & enables Save/Cancel
+    await rows.first().locator('td').nth(2).click();
+    await expect(page.getByRole('button', { name: 'Edit Cell' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Add Row' })).toBeEnabled();
     await page.getByRole('button', { name: 'Add Row' }).click();
-    await expect(page.getByText(/Add New Row/i)).toBeVisible();
-    await page.getByRole('button', { name: /Cancel/i }).click();
+    await expect(rows).toHaveCount(initialCount + 1);
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Cancel Changes' })).toBeEnabled();
+
+    // Cancel discards staged row and disables Save/Cancel
+    await page.getByRole('button', { name: 'Cancel Changes' }).click();
+    await expect(rows).toHaveCount(initialCount);
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
 
     expect(errors).toEqual([]);
   });
 
-  test('keeps SQL Console results grid read-only (no dead inline edit, Add Row, or Duplicate Row)', async ({ page }) => {
+  test('keeps non-editable SQL Console query results read-only and enables staged editing on single-table SELECT', async ({ page }) => {
     await page.goto('/');
-    await createEmbeddedConnection(page, 'SQLite', 'ReadOnly Console SQLite');
+    await createEmbeddedConnection(page, 'SQLite', 'Console Staged SQLite');
 
     const sqlInput = page.getByRole('textbox', { name: 'SQL Editor' });
-    await sqlInput.fill('SELECT id, email FROM customers LIMIT 3;');
+
+    // Non-editable query (JOIN / aggregate) keeps bottom edit controls disabled even after selecting a cell
+    await sqlInput.fill('SELECT c.id, COUNT(o.id) AS total FROM customers c JOIN orders o ON c.id = o.customer_id GROUP BY c.id;');
     await page.getByRole('button', { name: 'Execute SQL Query' }).click();
     await expect(page.locator('table tbody tr').first()).toBeVisible();
+    const joinCell = page.locator('table tbody tr').first().locator('td').nth(1);
+    await joinCell.click();
+    await expect(page.getByRole('button', { name: 'Edit Cell' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Add Row' })).toBeDisabled();
+    await joinCell.dblclick();
+    await expect(joinCell.locator('input')).toHaveCount(0);
 
-    // Toolbar should not expose Add Row on read-only SQL Console results
-    await expect(page.getByRole('button', { name: 'Add Row' })).toHaveCount(0);
-
-    // Double-clicking a cell in read-only SQL Console results should not open an inline input
-    const firstEmailCell = page.locator('table tbody tr').first().locator('td').nth(2);
-    await firstEmailCell.dblclick();
-    await expect(firstEmailCell.locator('input')).toHaveCount(0);
-
-    // Right-clicking a row in read-only SQL Console results should not show Duplicate Row
-    await firstEmailCell.click({ button: 'right' });
-    await expect(page.getByRole('menuitem', { name: /Duplicate Row/i })).toHaveCount(0);
+    // Single-table SELECT in SQL Console enables DBeaver-style staged editing
+    await sqlInput.fill('SELECT * FROM reviews;');
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    const rows = page.locator('table tbody tr');
+    await expect(rows.first()).toBeVisible();
+    const firstCommentCell = rows.first().locator('td').nth(5);
+    await firstCommentCell.click();
+    await expect(page.getByRole('button', { name: 'Edit Cell' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Edit Cell' }).click();
+    const cellInput = firstCommentCell.locator('input');
+    await expect(cellInput).toBeVisible();
+    await cellInput.fill('Edited in SQL Console');
+    await cellInput.press('Enter');
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    await expect(rows.first().locator('td').nth(5)).toContainText('Edited in SQL Console');
   });
 
-  test('persists and immediately renders inline cell edit and Duplicate Row in Table View Data', async ({ page }) => {
+  test('stages inline cell edit and Duplicate Row then persists on Save in Table View Data', async ({ page }) => {
     await page.goto('/');
     await createEmbeddedConnection(page, 'SQLite', 'Editable Table SQLite');
 
-    // Open reviews table in TableDetailsView (no UNIQUE constraint blocking Duplicate Row)
+    // Open reviews table in TableDetailsView
     await page.getByText('Editable Table SQLite').first().click();
     await page.getByText('reviews', { exact: true }).first().click();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
     const initialRowCount = await rows.count();
 
-    // Inline double-click edit on first row's comment column (cell index 5) -> press Enter -> updates immediately
+    // Double-click edit on first row's comment column -> stages edit -> Save persists
     const firstCommentCell = rows.first().locator('td').nth(5);
     await firstCommentCell.dblclick();
     const cellInput = firstCommentCell.locator('input');
@@ -121,10 +157,14 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await cellInput.fill('Updated via Playwright inline edit');
     await cellInput.press('Enter');
     await expect(rows.first().locator('td').nth(5)).toContainText('Updated via Playwright inline edit');
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
 
-    // Right-click first row -> Duplicate Row -> row count increases immediately
-    await rows.first().locator('td').nth(1).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /Duplicate Row/i }).click();
+    // Duplicate Row via bottom bar -> stages duplicate with incremented PK -> Save commits both
+    await page.getByRole('button', { name: 'Duplicate Row' }).click();
     await expect(rows).toHaveCount(initialRowCount + 1);
+    await page.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(page.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    await expect(rows).toHaveCount(initialRowCount + 1);
+    await expect(rows.first().locator('td').nth(5)).toContainText('Updated via Playwright inline edit');
   });
 });

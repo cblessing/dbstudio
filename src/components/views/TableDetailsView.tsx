@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { TableDefinition, QueryResult } from '../../types/database';
+import { DatabaseType, TableDefinition, QueryResult } from '../../types/database';
 import { mergePaginatedResults } from '../../utils/exportData';
 import { DataGrid } from '../grid/DataGrid';
 import {
@@ -15,10 +15,9 @@ import {
 
 interface TableDetailsViewProps {
   table: TableDefinition;
+  dialect?: DatabaseType;
   onFetchTableData: (tableName: string, offset?: number) => Promise<QueryResult>;
-  onUpdateRow?: (rowIndex: number, colName: string, newValue: any, row?: Record<string, any>) => Promise<void> | void;
-  onAddRow?: (newRow: Record<string, any>) => Promise<void> | void;
-  onDeleteRow?: (rowIndex: number, row?: Record<string, any>) => Promise<void> | void;
+  onCommitStatements?: (statements: string[]) => Promise<void>;
 }
 
 function TableColumnsPanel({ table }: { table: TableDefinition }) {
@@ -163,10 +162,9 @@ function TableDdlPanel({
 
 export const TableDetailsView: React.FC<TableDetailsViewProps> = ({
   table,
+  dialect = 'sqlite',
   onFetchTableData,
-  onUpdateRow,
-  onAddRow,
-  onDeleteRow,
+  onCommitStatements,
 }) => {
   const [activeTab, setActiveTab] = useState<'data' | 'columns' | 'foreignKeys' | 'ddl'>('data');
   const [gridData, setGridData] = useState<QueryResult | null>(null);
@@ -247,31 +245,17 @@ export const TableDetailsView: React.FC<TableDetailsViewProps> = ({
         columns={gridData.columns}
         rows={gridData.rows}
         tableName={table.name}
+        schemaColumns={table.columns}
+        dialect={dialect}
         executionTimeMs={gridData.executionTimeMs}
         fetchTimeMs={gridData.fetchTimeMs}
         hasMore={gridData.hasMore}
         onLoadMore={handleLoadMoreData}
         onRefresh={loadData}
-        onUpdateRow={
-          onUpdateRow
-            ? async (rowIdx, col, val, row) => {
-                await onUpdateRow(rowIdx, col, val, row);
-                await loadData();
-              }
-            : undefined
-        }
-        onAddRow={
-          onAddRow
-            ? async (newRow) => {
-                await onAddRow(newRow);
-                await loadData();
-              }
-            : undefined
-        }
-        onDeleteRow={
-          onDeleteRow
-            ? async (rowIdx, row) => {
-                await onDeleteRow(rowIdx, row);
+        onCommitChanges={
+          onCommitStatements
+            ? async (statements) => {
+                await onCommitStatements(statements);
                 await loadData();
               }
             : undefined
