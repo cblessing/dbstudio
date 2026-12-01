@@ -11,6 +11,7 @@ import {
   Filter,
   Code2,
   FileCode,
+  Pencil,
 } from 'lucide-react';
 import { exportToSqlInsert } from '../../utils/exportData';
 import { ContextMenuItem } from '../dialogs/ContextMenu';
@@ -123,6 +124,42 @@ export function buildGridHeaderContextMenuItems(
   ];
 }
 
+function buildCellContextItems(
+  col: string | undefined,
+  row: Record<string, any>,
+  onCopy: (text: string, msg: string) => void,
+  onInspectCell: (col: string, value: any) => void,
+  onEditCell?: (col: string) => void
+): ContextMenuItem[] {
+  if (!col) return [];
+  const editItem: ContextMenuItem[] = onEditCell
+    ? [
+        {
+          id: 'edit_cell',
+          label: `Edit Cell (${col})`,
+          icon: <Pencil className="w-3.5 h-3.5 text-sky-400" />,
+          action: () => onEditCell(col),
+        },
+      ]
+    : [];
+  return [
+    ...editItem,
+    {
+      id: 'copy_cell',
+      label: `Copy Cell Value (${String(row[col]).slice(0, 16)}...)`,
+      icon: <Copy className="w-3.5 h-3.5 text-sky-400" />,
+      action: () => onCopy(formatCellDisplay(row[col]), 'Copied cell value'),
+    },
+    {
+      id: 'inspect_cell',
+      label: `Inspect Cell (${col})`,
+      icon: <Eye className="w-3.5 h-3.5 text-emerald-400" />,
+      action: () => onInspectCell(col, row[col]),
+    },
+    { id: 'div_cell', isDivider: true, label: '' },
+  ];
+}
+
 export function buildGridRowContextMenuItems({
   row,
   globalRowIdx,
@@ -131,6 +168,7 @@ export function buildGridRowContextMenuItems({
   columns,
   onCopy,
   onInspectCell,
+  onEditCell,
   onDuplicateRow,
   onDeleteRow,
 }: {
@@ -141,26 +179,11 @@ export function buildGridRowContextMenuItems({
   columns: string[];
   onCopy: (text: string, msg: string) => void;
   onInspectCell: (col: string, value: any) => void;
+  onEditCell?: (col: string) => void;
   onDuplicateRow?: (row: Record<string, any>) => void;
   onDeleteRow?: (rowIndex: number) => void;
 }): ContextMenuItem[] {
-  const cellItems: ContextMenuItem[] = col
-    ? [
-        {
-          id: 'copy_cell',
-          label: `Copy Cell Value (${String(row[col]).slice(0, 16)}...)`,
-          icon: <Copy className="w-3.5 h-3.5 text-sky-400" />,
-          action: () => onCopy(formatCellDisplay(row[col]), 'Copied cell value'),
-        },
-        {
-          id: 'inspect_cell',
-          label: `Inspect Cell (${col})`,
-          icon: <Eye className="w-3.5 h-3.5 text-emerald-400" />,
-          action: () => onInspectCell(col, row[col]),
-        },
-        { id: 'div_cell', isDivider: true, label: '' },
-      ]
-    : [];
+  const cellItems = buildCellContextItems(col, row, onCopy, onInspectCell, onEditCell);
 
   const deleteItems: ContextMenuItem[] = onDeleteRow
     ? [

@@ -327,6 +327,7 @@ export const DataGrid: React.FC<DataGridProps> = ({
       columns,
       onCopy: copyToClipboard,
       onInspectCell: (c, value) => setInspectCell({ col: c, value }),
+      onEditCell: isEditable && !row.isDeleted ? (c) => startEditing(row, c) : undefined,
       onDuplicateRow: isEditable ? () => handleDuplicateRow(row) : undefined,
       onDeleteRow: isEditable ? () => handleDeleteRow(row) : undefined,
     });

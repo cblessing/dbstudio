@@ -118,13 +118,21 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await expect(page.getByRole('button', { name: 'Add Row' })).toBeDisabled();
     await joinCell.dblclick();
     await expect(joinCell.locator('input')).toHaveCount(0);
+    await joinCell.click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: /Edit Cell/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
-    // Single-table SELECT in SQL Console enables DBeaver-style staged editing
+    // Single-table SELECT in SQL Console enables DBeaver-style staged editing (bottom bar + right-click Edit Cell)
     await sqlInput.fill('SELECT * FROM reviews;');
     await page.getByRole('button', { name: 'Execute SQL Query' }).click();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
     const firstCommentCell = rows.first().locator('td').nth(5);
+    await firstCommentCell.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Edit Cell/i }).click();
+    await expect(firstCommentCell.locator('input')).toBeVisible();
+    await firstCommentCell.locator('input').press('Escape');
+
     await firstCommentCell.click();
     await expect(page.getByRole('button', { name: 'Edit Cell' })).toBeEnabled();
     await page.getByRole('button', { name: 'Edit Cell' }).click();
