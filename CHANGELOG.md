@@ -8,7 +8,13 @@ All notable changes to **Database Studio** will be documented in this file.
 - **DBeaver-Style Staged Data Grid Editing (#7)**:
   - Removed **Add Row**, **Delete**, and **Copy** from the top results toolbar (keeping Search, Refresh, and Export; copy remains available via right-click cell/row context menu).
   - Added **Save**, **Cancel**, **Edit Cell**, **Add Row**, **Duplicate Row**, and **Delete Row** controls to the bottom status/action bar — disabled by default until a cell is selected in an editable grid (`TableDetailsView` or single-table `SELECT` queries in SQL Console).
+  - Added **Edit Cell** to the cell right-click context menu, `onBlur` auto-staging, and `Tab` / `Shift+Tab` cell navigation.
   - Staged inline cell edits, schema-default/auto-increment **Add Row**, auto-increment-aware **Duplicate Row**, and **Delete Row** locally with visual indicators and an unsaved change counter before committing on **Save** (with error surfacing & automatic table refresh) or discarding on **Cancel**.
+- **Safer Database Navigator Click Behavior**: Single-clicking Tables, Views, or Routines no longer auto-runs queries — single-click expands/collapses columns inline, while double-click (or hover/context-menu actions) opens Data or SQL Console tabs.
+
+### Fixed
+- **Context Menu Dismissal**: Right-click popups now close automatically on `window.blur`, outside `focusin`, `visibilitychange`, and capture-phase `mousedown` across VS Code webview panels.
+- **Embedded SQLite Persistence & Cross-Connection Isolation**: Resolved SQLite assets via `document.baseURI`, replayed per-connection `ddlHistory` deterministically inside `databaseManager.init()`, persisted history in `globalState`, isolated embedded SQLite instances per `connectionId`, scoped Navigator DDL & `Edit Columns` to the clicked connection, prevented live DB and failed queries from leaking into SQLite history, and cleared stale SQL Console results when switching connections.
 
 ## [1.2.0] - Stable Release
 
