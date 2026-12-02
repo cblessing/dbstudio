@@ -163,9 +163,12 @@ export function ViewTreeItem({
   return (
     <div className="mt-0.5">
       <div
-        onClick={() => onOpenSqlEditor(connId, querySql)}
+        onClick={() => {
+          if (hasCols) onToggleExpand();
+        }}
+        onDoubleClick={() => onOpenSqlEditor(connId, querySql)}
         onContextMenu={(e) => onViewContextMenu(e, connId, vw)}
-        title={`Click to query view "${vw.name}" (Right-click for DDL / Drop)`}
+        title={`Click to expand columns, double-click to query view "${vw.name}" (Right-click for DDL / Drop)`}
         className="group flex items-center justify-between px-2 py-1 rounded cursor-pointer hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white"
       >
         <div className="flex items-center gap-1.5 flex-1 min-w-0">
@@ -175,6 +178,7 @@ export function ViewTreeItem({
                 e.stopPropagation();
                 onToggleExpand();
               }}
+              onDoubleClick={(e) => e.stopPropagation()}
               className="text-[#858585] hover:text-white p-0.5"
               aria-label={`Toggle columns for view ${vw.name}`}
             >
@@ -249,9 +253,9 @@ export function RoutineTreeItem({
 
   return (
     <div
-      onClick={() => onOpenSqlEditor(connId, runSql)}
+      onDoubleClick={() => onOpenSqlEditor(connId, runSql)}
       onContextMenu={(e) => onContextMenu(e, connId, kind, item)}
-      title={`Click to run "${item.name}" (Right-click for DDL / Drop)`}
+      title={`Double-click to run "${item.name}" (Right-click for DDL / Drop)`}
       className="group flex items-center justify-between px-2 py-1 mt-0.5 rounded cursor-pointer hover:bg-[#2a2d2e] text-[#cccccc] hover:text-white"
     >
       <div className="flex items-center gap-1.5 flex-1 min-w-0 pl-1">

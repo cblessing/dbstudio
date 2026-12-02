@@ -119,7 +119,7 @@ test.describe('Database Studio Webview UI Regression', () => {
     await page.getByText('Views', { exact: true }).click();
 
     // Right-click the first view
-    const firstView = page.locator('[title^="Click to query view"]').first();
+    const firstView = page.locator('[title*="double-click to query view"]').first();
     await expect(firstView).toBeVisible();
     await firstView.click({ button: 'right' });
 

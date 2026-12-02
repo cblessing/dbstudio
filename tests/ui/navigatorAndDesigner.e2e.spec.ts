@@ -62,8 +62,13 @@ test.describe('Database Navigator, Context Menus & Visual Table Designer Regress
     await page.getByText('View Menu SQLite').first().click();
     await page.getByText('Views', { exact: true }).click();
 
-    const firstView = page.locator('[title^="Click to query view"]').first();
+    const firstView = page.locator('[title*="double-click to query view"]').first();
     await expect(firstView).toBeVisible();
+
+    // Single-clicking a view must NOT auto-run a SELECT query
+    await firstView.click();
+    await expect(page.locator('table tbody tr')).toHaveCount(0);
+
     await firstView.click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Edit View Definition/i }).click();
 
