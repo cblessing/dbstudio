@@ -55,9 +55,9 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await page.goto('/');
     await createEmbeddedConnection(page, 'SQLite', 'Grid Mutation SQLite');
 
-    // Open customers table via View Data
+    // Open customers table via double-click
     await page.getByText('Grid Mutation SQLite').first().click();
-    await page.getByText('customers', { exact: true }).first().click();
+    await page.getByText('customers', { exact: true }).first().dblclick();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
     const initialCount = await rows.count();
@@ -165,9 +165,9 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await page.goto('/');
     await createEmbeddedConnection(page, 'SQLite', 'Editable Table SQLite');
 
-    // Open reviews table in TableDetailsView
+    // Open reviews table in TableDetailsView via double-click
     await page.getByText('Editable Table SQLite').first().click();
-    await page.getByText('reviews', { exact: true }).first().click();
+    await page.getByText('reviews', { exact: true }).first().dblclick();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
     const initialRowCount = await rows.count();

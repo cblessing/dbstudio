@@ -35,7 +35,7 @@ test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
 
     // 2. Open reviews table -> Stage Add Row + Save -> Copy Row JSON -> Stage Delete Row + Save
     await page.getByText('CRUD Grid SQLite').first().click();
-    await page.getByText('reviews', { exact: true }).first().click();
+    await page.getByText('reviews', { exact: true }).first().dblclick();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
     const initialCount = await rows.count();
@@ -84,7 +84,7 @@ test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
     await expect(rows).toHaveCount(initialCount - 1);
 
     // 3. Foreign Keys tab on orders table
-    await page.getByText('orders', { exact: true }).first().click();
+    await page.getByText('orders', { exact: true }).first().dblclick();
     await page.getByRole('button', { name: /Foreign Keys/i }).click();
     await expect(page.getByText(/customers|customer_id/i).first()).toBeVisible();
 

@@ -43,7 +43,7 @@ test.describe('Cross-Connection Isolation Regression', () => {
 
     // Open reviews on Schema Iso B -> Columns tab must NOT contain iso_a_only_col
     await page.getByText('Schema Iso B').first().click();
-    await page.getByText('reviews', { exact: true }).first().click();
+    await page.getByText('reviews', { exact: true }).first().dblclick();
     await page.getByRole('button', { name: /^Columns \(/ }).click();
     await expect(page.getByText('iso_a_only_col')).toHaveCount(0);
   });
@@ -63,7 +63,7 @@ test.describe('Cross-Connection Isolation Regression', () => {
     // Collapse all, then expand ONLY Data Iso Two and open its reviews table -> rows must still be intact
     await page.getByRole('button', { name: 'Collapse All' }).click();
     await page.getByText('Data Iso Two').first().click();
-    await page.getByText('reviews', { exact: true }).click();
+    await page.getByText('reviews', { exact: true }).dblclick();
     await expect(page.locator('table tbody tr').first()).toBeVisible();
   });
 });
