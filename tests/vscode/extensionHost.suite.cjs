@@ -14,7 +14,13 @@ async function verifyExtensionActivation() {
 
 async function verifyRegisteredCommands() {
   const allCommands = await vscode.commands.getCommands(true);
-  for (const cmd of ['database-studio.open', 'database-studio.newQuery', 'database-studio.openErd']) {
+  for (const cmd of [
+    'database-studio.open',
+    'database-studio.newQuery',
+    'database-studio.openErd',
+    'database-studio.runActiveSqlFile',
+    'database-studio.selectSqlConnection',
+  ]) {
     assert.ok(allCommands.includes(cmd), `Command ${cmd} should be registered`);
   }
 }

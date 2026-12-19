@@ -235,7 +235,7 @@ test('compiled VS Code extension activates and generates valid Webview HTML', as
       subscriptions,
     });
 
-    assert.equal(subscriptions.length, 4);
+    assert.ok(subscriptions.length >= 4, 'activate should register core and SQL file commands');
     assert.ok(registeredCommandCb, 'database-studio.open command should be registered');
 
     (registeredCommandCb as () => void)();

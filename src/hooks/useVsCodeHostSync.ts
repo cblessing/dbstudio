@@ -15,6 +15,8 @@ export interface VsCodeEditorConfig {
   tableName?: string;
   title?: string;
   initialQuery?: string;
+  autoExecute?: boolean;
+  explain?: boolean;
 }
 
 export function getInjectedGlobal<T>(key: string): T | undefined {
@@ -44,6 +46,8 @@ export function createInitialTabs(
         connectionId: connId,
         tableName: config.tableName,
         queryContent: config.initialQuery ?? '',
+        autoExecuteNonce: config.autoExecute ? 1 : undefined,
+        autoExplain: config.explain,
       },
     ];
   }
@@ -115,6 +119,29 @@ function isTrustedMessageOrigin(origin: string): boolean {
   return origin === window.location.origin || origin.startsWith('vscode-webview://');
 }
 
+function applyUpdateEditorQueryMessage(
+  msg: Record<string, any>,
+  setTabs: React.Dispatch<React.SetStateAction<EditorTab[]>>
+): void {
+  const nextSql = typeof msg.initialQuery === 'string' ? msg.initialQuery : '';
+  const nextConnId = typeof msg.connectionId === 'string' ? msg.connectionId : undefined;
+  const nextNonce = msg.autoExecute ? Date.now() : undefined;
+  const nextExplain = Boolean(msg.explain);
+  setTabs((prev) =>
+    prev.map((t, idx) =>
+      idx === 0
+        ? {
+            ...t,
+            queryContent: nextSql,
+            connectionId: nextConnId ?? t.connectionId,
+            autoExecuteNonce: nextNonce,
+            autoExplain: nextExplain,
+          }
+        : t
+    )
+  );
+}
+
 export function useVsCodeHostSync(
   setConnections: React.Dispatch<React.SetStateAction<DatabaseConnection[]>>,
   setTabs: React.Dispatch<React.SetStateAction<EditorTab[]>>,
@@ -133,10 +160,7 @@ export function useVsCodeHostSync(
           await databaseManager.executeQuery(msg.ddlQuery, { connectionId: connId });
         }
       } else if (msg.command === 'updateEditorQuery') {
-        const nextSql = typeof msg.initialQuery === 'string' ? msg.initialQuery : '';
-        setTabs((prev) =>
-          prev.map((t, idx) => (idx === 0 ? { ...t, queryContent: nextSql } : t))
-        );
+        applyUpdateEditorQueryMessage(msg, setTabs);
       }
     };
 

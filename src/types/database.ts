@@ -140,4 +140,6 @@ export interface EditorTab {
   queryContent?: string;
   tableName?: string;
   isDirty?: boolean;
+  autoExecuteNonce?: number;
+  autoExplain?: boolean;
 }

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { createEmbeddedConnection } from './helpers';
 
@@ -205,5 +206,39 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await sqlInput.fill('SELECT id, first_name FROM customers WHERE id = 1;');
     await page.getByRole('button', { name: 'Execute SQL Query' }).click();
     await expect(page.locator('table tbody tr').first()).toContainText('ReplayedFromHost');
+  });
+
+  test('supports saving and opening .sql files from the SQL Console toolbar', async ({ page }) => {
+    await page.goto('/');
+    await createEmbeddedConnection(page, 'SQLite', 'SqlFile SQLite');
+
+    const saveBtn = page.getByRole('button', { name: 'Save SQL File' });
+    const sqlInput = page.getByRole('textbox', { name: 'SQL Editor' });
+
+    // Disabled when empty
+    await sqlInput.fill('');
+    await expect(saveBtn).toBeDisabled();
+
+    // Enabled when non-empty and downloads a .sql file containing the query text
+    const queryText = 'SELECT id, email FROM customers WHERE id = 1;';
+    await sqlInput.fill(queryText);
+    await expect(saveBtn).toBeEnabled();
+
+    const downloadPromise = page.waitForEvent('download');
+    await saveBtn.click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/\.sql$/i);
+    const savedPath = await download.path();
+    expect(savedPath).toBeTruthy();
+    expect(fs.readFileSync(savedPath!, 'utf8')).toBe(queryText);
+
+    // Opening a .sql file loads its contents into the SQL Editor
+    const loadedSql = 'SELECT name FROM products ORDER BY name;';
+    await page.getByLabel('Open SQL file input').setInputFiles({
+      name: 'products.sql',
+      mimeType: 'application/sql',
+      buffer: Buffer.from(loadedSql, 'utf8'),
+    });
+    await expect(sqlInput).toHaveValue(loadedSql);
   });
 });

@@ -2,7 +2,7 @@
   "name": "database-studio-vscode",
   "displayName": "Database Studio",
   "description": "Universal database client for VS Code supporting PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, MongoDB, Redis, DuckDB, and SQLite with SSH bastion tunneling, visual ER diagrams, live EXPLAIN plans, and paginated data grid.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": "cblessing",
   "license": "Apache-2.0",
   "icon": "public/icon.png",
@@ -44,7 +44,10 @@
     "onCommand:database-studio.open",
     "onCommand:database-studio.newQuery",
     "onCommand:database-studio.openErd",
-    "onView:database-studio.sidebarView"
+    "onCommand:database-studio.runActiveSqlFile",
+    "onCommand:database-studio.selectSqlConnection",
+    "onView:database-studio.sidebarView",
+    "onLanguage:sql"
   ],
   "contributes": {
     "viewsContainers": {
@@ -83,9 +86,28 @@
         "title": "Open ER Diagram",
         "category": "Database Studio",
         "icon": "$(type-hierarchy)"
+      },
+      {
+        "command": "database-studio.runActiveSqlFile",
+        "title": "Run SQL File / Selection",
+        "category": "Database Studio",
+        "icon": "$(play)"
+      },
+      {
+        "command": "database-studio.selectSqlConnection",
+        "title": "Select Connection for SQL File",
+        "category": "Database Studio",
+        "icon": "$(database)"
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "database-studio.runActiveSqlFile",
+          "when": "resourceLangId == sql",
+          "group": "navigation"
+        }
+      ],
       "commandPalette": [
         {
           "command": "database-studio.open"
@@ -95,6 +117,13 @@
         },
         {
           "command": "database-studio.openErd"
+        },
+        {
+          "command": "database-studio.runActiveSqlFile",
+          "when": "editorLangId == sql"
+        },
+        {
+          "command": "database-studio.selectSqlConnection"
         }
       ]
     }
@@ -110,8 +139,8 @@
     "typecheck": "tsc --noEmit",
     "lint:eslint": "eslint .",
     "lint": "npm run typecheck && npm run lint:eslint",
-    "test": "tsx --test src/utils/connectionProfiles.test.ts src/utils/connectionUri.test.ts src/utils/erDiagramLayout.test.ts src/utils/exportData.test.ts src/utils/liveBridge.test.ts src/utils/navigatorObjects.test.ts src/utils/sqlCompletion.test.ts src/utils/sqlFormatter.test.ts src/utils/tableManagement.test.ts src/components/grid/stagedGridEditing.test.ts src/engine/sqlEngineCore.test.ts src/engine/databaseManager.test.ts src-extension/drivers/connectionService.test.ts src-extension/drivers/explainParser.test.ts src-extension/drivers/queryPagination.test.ts src-extension/drivers/rpcHandler.test.ts",
-    "test:coverage": "tsx --test --experimental-test-coverage src/utils/connectionProfiles.test.ts src/utils/connectionUri.test.ts src/utils/erDiagramLayout.test.ts src/utils/exportData.test.ts src/utils/liveBridge.test.ts src/utils/navigatorObjects.test.ts src/utils/sqlCompletion.test.ts src/utils/sqlFormatter.test.ts src/utils/tableManagement.test.ts src/components/grid/stagedGridEditing.test.ts src/engine/sqlEngineCore.test.ts src/engine/databaseManager.test.ts src-extension/drivers/connectionService.test.ts src-extension/drivers/explainParser.test.ts src-extension/drivers/queryPagination.test.ts src-extension/drivers/rpcHandler.test.ts",
+    "test": "tsx --test src/utils/connectionProfiles.test.ts src/utils/connectionUri.test.ts src/utils/erDiagramLayout.test.ts src/utils/exportData.test.ts src/utils/liveBridge.test.ts src/utils/navigatorObjects.test.ts src/utils/sqlCompletion.test.ts src/utils/sqlFormatter.test.ts src/utils/tableManagement.test.ts src/components/grid/stagedGridEditing.test.ts src/engine/sqlEngineCore.test.ts src/engine/databaseManager.test.ts src-extension/sqlStatements.test.ts src-extension/sqlFileSupport.test.ts src-extension/drivers/connectionService.test.ts src-extension/drivers/explainParser.test.ts src-extension/drivers/queryPagination.test.ts src-extension/drivers/rpcHandler.test.ts",
+    "test:coverage": "tsx --test --experimental-test-coverage src/utils/connectionProfiles.test.ts src/utils/connectionUri.test.ts src/utils/erDiagramLayout.test.ts src/utils/exportData.test.ts src/utils/liveBridge.test.ts src/utils/navigatorObjects.test.ts src/utils/sqlCompletion.test.ts src/utils/sqlFormatter.test.ts src/utils/tableManagement.test.ts src/components/grid/stagedGridEditing.test.ts src/engine/sqlEngineCore.test.ts src/engine/databaseManager.test.ts src-extension/sqlStatements.test.ts src-extension/sqlFileSupport.test.ts src-extension/drivers/connectionService.test.ts src-extension/drivers/explainParser.test.ts src-extension/drivers/queryPagination.test.ts src-extension/drivers/rpcHandler.test.ts",
     "test:integration": "tsx --test tests/integration/liveDrivers.integration.test.ts",
     "test:ui": "playwright test",
     "test:vscode": "npm run build && node tests/vscode/runTest.mjs",

@@ -11,6 +11,8 @@ import {
   Eye,
   Cpu,
   Columns,
+  FolderOpen,
+  Save,
 } from 'lucide-react';
 import { QueryResult, DatabaseConnection, DatabaseType, TableDefinition } from '../../types/database';
 import {
@@ -110,14 +112,98 @@ function resolveRunButtonMeta(
   return { runLabel, runTitle };
 }
 
+function SqlFileToolbarButtons({
+  canSaveSql,
+  onOpenSqlFile,
+  onSaveSqlFile,
+}: {
+  canSaveSql: boolean;
+  onOpenSqlFile?: () => void;
+  onSaveSqlFile?: () => void;
+}) {
+  if (!onOpenSqlFile && !onSaveSqlFile) return null;
+  return (
+    <>
+      <span className="h-4 w-px bg-[#3c3c3c] mx-0.5" aria-hidden="true" />
+      {onOpenSqlFile && (
+        <button
+          onClick={onOpenSqlFile}
+          className="flex items-center gap-1 px-2 py-1 bg-[#333333] hover:bg-[#3c3c3c] text-[#cccccc] hover:text-white rounded transition-colors"
+          title="Open .sql file in SQL Console"
+          aria-label="Open SQL File"
+        >
+          <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
+          <span>Open .sql</span>
+        </button>
+      )}
+      {onSaveSqlFile && (
+        <button
+          onClick={onSaveSqlFile}
+          disabled={!canSaveSql}
+          className="flex items-center gap-1 px-2 py-1 bg-[#333333] hover:bg-[#3c3c3c] disabled:opacity-40 disabled:cursor-not-allowed text-[#cccccc] hover:text-white rounded transition-colors"
+          title={canSaveSql ? 'Save query to .sql file' : 'Enter SQL to save'}
+          aria-label="Save SQL File"
+        >
+          <Save className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Save .sql</span>
+        </button>
+      )}
+    </>
+  );
+}
+
+function ConnectionSwitcher({
+  connections,
+  connectionId,
+  connectionName,
+  databaseName,
+  onSelectConnection,
+}: {
+  connections?: DatabaseConnection[];
+  connectionId?: string;
+  connectionName: string;
+  databaseName: string;
+  onSelectConnection?: (id: string) => void;
+}) {
+  const canSwitchConn = Boolean(connections?.length) && Boolean(onSelectConnection);
+  return (
+    <div className="flex items-center gap-2 text-[11px] text-[#858585]">
+      <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+      {canSwitchConn ? (
+        <select
+          value={connectionId ? connectionId : connections![0].id}
+          onChange={(e) => onSelectConnection!(e.target.value)}
+          className="bg-[#1e1e1e] border border-[#3c3c3c] focus:border-[#007acc] rounded px-2 py-0.5 text-[#cccccc] text-[11px] outline-none cursor-pointer"
+          aria-label="Select Database Connection"
+        >
+          {connections!.map((conn) => (
+            <option key={conn.id} value={conn.id}>
+              {conn.name} ({conn.database})
+            </option>
+          ))}
+        </select>
+      ) : (
+        <>
+          <span className="text-[#cccccc] font-medium">{connectionName}</span>
+          <span>/</span>
+          <span className="text-zinc-400 font-mono">{databaseName}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function SqlEditorToolbar({
   isExecuting,
   hasSelection,
   hasConnection = true,
+  canSaveSql = false,
   onRun,
   onStop,
   onExplain,
   onFormat,
+  onOpenSqlFile,
+  onSaveSqlFile,
   connections,
   connectionId,
   connectionName,
@@ -127,10 +213,13 @@ export function SqlEditorToolbar({
   isExecuting: boolean;
   hasSelection: boolean;
   hasConnection?: boolean;
+  canSaveSql?: boolean;
   onRun: () => void;
   onStop: () => void;
   onExplain: () => void;
   onFormat: () => void;
+  onOpenSqlFile?: () => void;
+  onSaveSqlFile?: () => void;
   connections?: DatabaseConnection[];
   connectionId?: string;
   connectionName: string;
@@ -138,7 +227,10 @@ export function SqlEditorToolbar({
   onSelectConnection?: (id: string) => void;
 }) {
   const { runLabel, runTitle } = resolveRunButtonMeta(isExecuting, hasSelection, hasConnection);
-  const canSwitchConn = Boolean(connections?.length) && Boolean(onSelectConnection);
+  const stopTone = isExecuting
+    ? 'bg-rose-700 hover:bg-rose-600 text-white shadow-sm cursor-pointer'
+    : 'bg-[#333333] text-[#6b6b6b] opacity-50 cursor-not-allowed';
+  const explainTitle = hasConnection ? 'Execute Query and Show Execution Plan' : 'Connect to a database first';
 
   return (
     <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#2d2d2d] bg-[#252526] gap-2 select-none">
@@ -158,11 +250,7 @@ export function SqlEditorToolbar({
         <button
           onClick={onStop}
           disabled={!isExecuting}
-          className={`flex items-center gap-1 px-2 py-1 rounded font-medium transition-colors ${
-            isExecuting
-              ? 'bg-rose-700 hover:bg-rose-600 text-white shadow-sm cursor-pointer'
-              : 'bg-[#333333] text-[#6b6b6b] opacity-50 cursor-not-allowed'
-          }`}
+          className={`flex items-center gap-1 px-2 py-1 rounded font-medium transition-colors ${stopTone}`}
           title="Stop Running Query"
           aria-label="Stop Running Query"
         >
@@ -175,7 +263,7 @@ export function SqlEditorToolbar({
           onClick={onExplain}
           disabled={isExecuting || !hasConnection}
           className="flex items-center gap-1 px-2 py-1 bg-[#333333] hover:bg-[#3c3c3c] disabled:opacity-50 disabled:cursor-not-allowed text-[#cccccc] hover:text-white rounded transition-colors"
-          title={hasConnection ? 'Execute Query and Show Execution Plan' : 'Connect to a database first'}
+          title={explainTitle}
           aria-label="Explain"
         >
           <GitCommit className="w-3.5 h-3.5 text-purple-400" />
@@ -191,31 +279,21 @@ export function SqlEditorToolbar({
           <Wand2 className="w-3.5 h-3.5 text-amber-400" />
           <span>Format</span>
         </button>
+
+        <SqlFileToolbarButtons
+          canSaveSql={canSaveSql}
+          onOpenSqlFile={onOpenSqlFile}
+          onSaveSqlFile={onSaveSqlFile}
+        />
       </div>
 
-      <div className="flex items-center gap-2 text-[11px] text-[#858585]">
-        <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-        {canSwitchConn ? (
-          <select
-            value={connectionId ? connectionId : connections![0].id}
-            onChange={(e) => onSelectConnection!(e.target.value)}
-            className="bg-[#1e1e1e] border border-[#3c3c3c] focus:border-[#007acc] rounded px-2 py-0.5 text-[#cccccc] text-[11px] outline-none cursor-pointer"
-            aria-label="Select Database Connection"
-          >
-            {connections!.map((conn) => (
-              <option key={conn.id} value={conn.id}>
-                {conn.name} ({conn.database})
-              </option>
-            ))}
-          </select>
-        ) : (
-          <>
-            <span className="text-[#cccccc] font-medium">{connectionName}</span>
-            <span>/</span>
-            <span className="text-zinc-400 font-mono">{databaseName}</span>
-          </>
-        )}
-      </div>
+      <ConnectionSwitcher
+        connections={connections}
+        connectionId={connectionId}
+        connectionName={connectionName}
+        databaseName={databaseName}
+        onSelectConnection={onSelectConnection}
+      />
     </div>
   );
 }
