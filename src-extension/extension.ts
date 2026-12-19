@@ -6,6 +6,7 @@ import { LiveConnectionService, SecretStoreLike } from './drivers/connectionServ
 import { tryHandleLiveRpcMessage } from './drivers/rpcHandler';
 import { isLiveDriverType } from './drivers/types';
 import { handleSaveFileMessage } from './fileExport';
+import { handleOpenSqlFileMessage, registerSqlFileSupport } from './sqlFileSupport';
 
 export { LiveConnectionService };
 
@@ -19,6 +20,10 @@ interface EditorTabConfig {
   tableName?: string;
   title?: string;
   initialQuery?: string;
+  reuseKey?: string;
+  autoExecute?: boolean;
+  explain?: boolean;
+  viewColumn?: vscode.ViewColumn;
 }
 
 interface DdlHistoryRecord {
@@ -68,6 +73,7 @@ class ExtensionStateStore {
     if (connections) {
       this.connections = stripConnectionSecrets(connections);
       void this.globalState?.update(CONNECTIONS_STORAGE_KEY, this.connections);
+      refreshSqlStatusBar?.();
     }
     if (ddlQuery) {
       this.ddlHistory.push(connectionId ? { sql: ddlQuery, connectionId } : ddlQuery);
@@ -104,6 +110,7 @@ class ExtensionStateStore {
 
 const stateStore = new ExtensionStateStore();
 let liveConnectionService: LiveConnectionService | null = null;
+let refreshSqlStatusBar: (() => void) | null = null;
 
 function createFallbackSecretStore(): SecretStoreLike {
   const mem = new Map<string, string>();
@@ -142,55 +149,45 @@ function restoreLiveConnections(
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  liveConnectionService = new LiveConnectionService(
-    context.secrets ?? createFallbackSecretStore()
-  );
+  liveConnectionService = new LiveConnectionService(context.secrets ?? createFallbackSecretStore());
   stateStore.attachStorage(context.globalState);
   restoreLiveConnections(liveConnectionService, stateStore.connections);
-  const openDisposable = vscode.commands.registerCommand(
-    'database-studio.open',
-    () => {
-      openEditorTab(context.extensionUri, { editorType: 'query' });
-    }
+  const openDisposable = vscode.commands.registerCommand('database-studio.open', () =>
+    openEditorTab(context.extensionUri, { editorType: 'query' })
   );
-
-  const newQueryDisposable = vscode.commands.registerCommand(
-    'database-studio.newQuery',
-    () => {
-      openEditorTab(context.extensionUri, { editorType: 'query' });
-    }
+  const newQueryDisposable = vscode.commands.registerCommand('database-studio.newQuery', () =>
+    openEditorTab(context.extensionUri, { editorType: 'query' })
   );
-
-  const openErdDisposable = vscode.commands.registerCommand(
-    'database-studio.openErd',
-    () => {
-      openEditorTab(context.extensionUri, {
-        editorType: 'erd',
-        title: 'schema.erd',
-      });
-    }
+  const openErdDisposable = vscode.commands.registerCommand('database-studio.openErd', () =>
+    openEditorTab(context.extensionUri, { editorType: 'erd', title: 'schema.erd' })
   );
-
-  const sidebarProvider = new DatabaseStudioSidebarProvider(context.extensionUri);
   const viewDisposable = vscode.window.registerWebviewViewProvider(
     'database-studio.sidebarView',
-    sidebarProvider,
-    {
-      webviewOptions: { retainContextWhenHidden: true },
-    }
+    new DatabaseStudioSidebarProvider(context.extensionUri),
+    { webviewOptions: { retainContextWhenHidden: true } }
   );
-
-  context.subscriptions.push(
-    openDisposable,
-    newQueryDisposable,
-    openErdDisposable,
-    viewDisposable
-  );
+  context.subscriptions.push(openDisposable, newQueryDisposable, openErdDisposable, viewDisposable);
+  const sqlSupport = registerSqlFileSupport(context, {
+    getConnections: () => stateStore.connections ?? [],
+    runQueryInPanel: (sql, connId, title, explain) =>
+      openEditorTab(context.extensionUri, {
+        editorType: 'query',
+        connectionId: connId,
+        title,
+        initialQuery: sql,
+        reuseKey: 'sql-file-results',
+        autoExecute: true,
+        explain,
+        viewColumn: vscode.ViewColumn.Beside,
+      }),
+  });
+  refreshSqlStatusBar = sqlSupport.refreshStatusBar;
 }
 
 export function deactivate() {}
 
 function resolveReuseKey(config: EditorTabConfig, connId: string): string | undefined {
+  if (config.reuseKey) return config.reuseKey;
   if (config.editorType === 'table') {
     const tableName = config.tableName ? config.tableName : 'customers';
     return `table:${connId}:${tableName}`;
@@ -238,7 +235,7 @@ function attachPanelDisposeListener(
 
 function openEditorTab(extensionUri: vscode.Uri, config: EditorTabConfig) {
   const activeEditor = vscode.window.activeTextEditor;
-  const column = activeEditor ? activeEditor.viewColumn : vscode.ViewColumn.One;
+  const column = config.viewColumn ?? (activeEditor ? activeEditor.viewColumn : vscode.ViewColumn.One);
   const connId = config.connectionId ? config.connectionId : 'conn_sqlite_local';
   const reuseKey = resolveReuseKey(config, connId);
 
@@ -246,6 +243,15 @@ function openEditorTab(extensionUri: vscode.Uri, config: EditorTabConfig) {
     const existingPanel = stateStore.getReusablePanel(reuseKey);
     if (existingPanel) {
       existingPanel.reveal(column);
+      if (config.initialQuery !== undefined) {
+        existingPanel.webview.postMessage({
+          command: 'updateEditorQuery',
+          initialQuery: config.initialQuery,
+          connectionId: connId,
+          autoExecute: config.autoExecute === true,
+          explain: config.explain === true,
+        });
+      }
       return;
     }
   }
@@ -374,6 +380,9 @@ async function dispatchWebviewMessage(
     case 'saveFile':
       await handleSaveFileMessage(message);
       return;
+    case 'openSqlFile':
+      await handleOpenSqlFileMessage(webview);
+      return;
   }
 }
 
@@ -469,20 +478,5 @@ function getWebviewHtml(
     return html.replace('<head>', headInjection);
   }
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <style>
-    body { font-family: sans-serif; padding: 24px; color: #ccc; background: #1e1e1e; }
-    h2 { color: #fff; }
-    code { background: #252526; padding: 2px 6px; border-radius: 4px; }
-  </style>
-</head>
-<body>
-  <h2>Database Studio Extension</h2>
-  <p>Please compile the frontend build before launching:</p>
-  <p><code>npm run build</code></p>
-</body>
-</html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><style>body{font-family:sans-serif;padding:24px;color:#ccc;background:#1e1e1e}h2{color:#fff}code{background:#252526;padding:2px 6px;border-radius:4px}</style></head><body><h2>Database Studio Extension</h2><p>Please compile the frontend build before launching:</p><p><code>npm run build</code></p></body></html>`;
 }

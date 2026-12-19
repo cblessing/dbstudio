@@ -425,6 +425,9 @@ export default function App() {
     return (
       <SqlEditor
         initialQuery={activeTab.queryContent}
+        tabTitle={activeTab.title}
+        autoExecuteNonce={activeTab.autoExecuteNonce}
+        autoExplain={activeTab.autoExplain}
         onExecuteQuery={handleExecuteQuery}
         connectionName={connInfo.name}
         databaseName={connInfo.database}

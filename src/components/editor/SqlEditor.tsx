@@ -13,9 +13,18 @@ import {
   ResultsBottomPanel,
 } from './SqlEditorPanels';
 import { detectEditableTableFromQuery } from '../grid/stagedGridEditing';
+import {
+  useSqlFileActions,
+  resolveAutoRunTab,
+  shouldAutoRunInitialQuery,
+  runInitialAutoQuery,
+} from './useSqlFileActions';
 
 interface SqlEditorProps {
   initialQuery?: string;
+  tabTitle?: string;
+  autoExecuteNonce?: number;
+  autoExplain?: boolean;
   onExecuteQuery: (
     query: string,
     options?: { offset?: number; batchSize?: number; explain?: boolean }
@@ -59,8 +68,16 @@ async function executeCommitBatch(
   }
 }
 
+function getSplitterContainerClass(isDragging: boolean): string {
+  const dragClass = isDragging ? 'select-none cursor-row-resize' : '';
+  return `flex-1 flex flex-col min-h-0 ${dragClass}`;
+}
+
 export const SqlEditor: React.FC<SqlEditorProps> = ({
   initialQuery = '',
+  tabTitle,
+  autoExecuteNonce,
+  autoExplain,
   onExecuteQuery,
   connectionName,
   databaseName,
@@ -106,6 +123,12 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
 
   const currentConnection = resolveCurrentConnection(connections, connectionId, connectionName);
   const editableTable = resolveEditableTable(result, currentConnection);
+  const { fileInputRef, handleOpenSqlFile, handleFileInputChange, handleSaveSqlFile } =
+    useSqlFileActions({
+      query,
+      tabTitle,
+      onLoadSql: (sql) => { setQuery(sql); setCompletionResult(null); },
+    });
 
   const handleCommitGridChanges = async (statements: string[]) => {
     await executeCommitBatch(statements, onExecuteQueryRef.current);
@@ -270,40 +293,22 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
 
   useEffect(() => {
     const trimmedInitial = initialQuery.trim();
-    if (!trimmedInitial || !/^SELECT\b/i.test(trimmedInitial)) return;
+    if (!shouldAutoRunInitialQuery(trimmedInitial, autoExecuteNonce)) return;
     let cancelled = false;
     const runId = ++activeRunIdRef.current;
 
     (async () => {
       setIsExecuting(true);
-      try {
-        const res = await onExecuteQueryRef.current(trimmedInitial);
-        if (cancelled || activeRunIdRef.current !== runId) return;
-        setResult(res);
-        setActiveBottomTab(res.error ? 'messages' : 'grid');
-      } catch (err: any) {
-        if (cancelled || activeRunIdRef.current !== runId) return;
-        setResult({
-          columns: [],
-          rows: [],
-          executionTimeMs: 0,
-          fetchTimeMs: 0,
-          rowCount: 0,
-          query: initialQuery,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        setActiveBottomTab('messages');
-      } finally {
-        if (!cancelled && activeRunIdRef.current === runId) {
-          setIsExecuting(false);
-        }
-      }
+      const explain = Boolean(autoExplain);
+      const res = await runInitialAutoQuery(onExecuteQueryRef.current, trimmedInitial, initialQuery, explain);
+      if (cancelled || activeRunIdRef.current !== runId) return;
+      setResult(res);
+      setActiveBottomTab(resolveAutoRunTab(res.error, explain));
+      setIsExecuting(false);
     })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [initialQuery]);
+    return () => { cancelled = true; };
+  }, [initialQuery, autoExecuteNonce, autoExplain]);
 
   const moveCompletionSelection = (step: number, total: number) => {
     setSelectedCompletionIdx((prev) => {
@@ -374,21 +379,22 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   };
 
   const lineCount = Math.max(query.split('\n').length, 8);
-  const showCompletion = Boolean(completionResult && completionResult.items.length > 0);
+  const showCompletion = Boolean(completionResult?.items.length);
 
   return (
     <div className="flex flex-col h-full bg-[#1e1e1e] text-[#cccccc] font-sans text-xs">
+      <input ref={fileInputRef} type="file" accept=".sql,text/plain" onChange={handleFileInputChange} className="hidden" aria-label="Open SQL file input" />
       <SqlEditorToolbar
         isExecuting={isExecuting}
         hasSelection={Boolean(selectedText)}
         hasConnection={Boolean(currentConnection)}
+        canSaveSql={Boolean(query.trim())}
         onRun={() => runQuery()}
         onStop={stopQuery}
         onExplain={() => runQuery(undefined, 'explain')}
-        onFormat={() => {
-          setQuery(formatSql(query));
-          setCompletionResult(null);
-        }}
+        onFormat={() => { setQuery(formatSql(query)); setCompletionResult(null); }}
+        onOpenSqlFile={handleOpenSqlFile}
+        onSaveSqlFile={handleSaveSqlFile}
         connections={connections}
         connectionId={connectionId}
         connectionName={connectionName}
@@ -398,9 +404,7 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
 
       <div
         ref={splitContainerRef}
-        className={`flex-1 flex flex-col min-h-0 ${
-          isDraggingSplitter ? 'select-none cursor-row-resize' : ''
-        }`}
+        className={getSplitterContainerClass(isDraggingSplitter)}
       >
         <div
           style={{ height: `${editorHeight}px` }}
