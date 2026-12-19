@@ -2,6 +2,15 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.5.0] - Pre-Release
+
+### Added
+- **Native `.sql` File Support & Run CodeLens (#1)**:
+  - Added **Open `.sql`** and **Save `.sql`** toolbar actions in the SQL Console (using native VS Code file dialogs/filesystem APIs when hosted, with browser file input/download fallback).
+  - Added **`Run in Database Studio`** and **`Explain`** CodeLens actions above each parsed SQL statement in `.sql` files, plus an `editor/title` run button for the active `.sql` file (`database-studio.runActiveSqlFile`).
+  - Added a `.sql` status bar connection picker (`database-studio.selectSqlConnection`) persisted in `globalState` and shown automatically for SQL editors.
+  - Reuses a side-by-side results panel (`ViewColumn.Beside`) when running or explaining statements from `.sql` files.
+
 ## [1.4.0] - Stable Release
 
 Promotes all verified features and hardening from the `1.3.0` pre-release channel.
