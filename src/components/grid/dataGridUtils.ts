@@ -4,6 +4,7 @@ import {
   exportToSqlInsert,
   exportToMarkdown,
 } from '../../utils/exportData';
+import { GridDisplayRow } from './stagedGridEditing';
 
 export const EXPORT_OPTIONS = [
   { format: 'csv', label: 'Export to CSV', ext: '.csv' },
@@ -47,6 +48,27 @@ export function filterAndSortGridRows(
 
   if (sortColumn && sortDirection) {
     filtered.sort((a, b) => compareCellValues(a[sortColumn], b[sortColumn], sortDirection));
+  }
+  return filtered;
+}
+
+export function filterAndSortDisplayRows(
+  rows: GridDisplayRow[],
+  searchFilter: string,
+  sortColumn: string | null,
+  sortDirection: 'ASC' | 'DESC' | null
+): GridDisplayRow[] {
+  const q = searchFilter.trim().toLowerCase();
+  const filtered = q
+    ? rows.filter((row) =>
+        Object.values(row.values).some((val) => formatCellDisplay(val).toLowerCase().includes(q))
+      )
+    : [...rows];
+
+  if (sortColumn && sortDirection) {
+    filtered.sort((a, b) =>
+      compareCellValues(a.values[sortColumn], b.values[sortColumn], sortDirection)
+    );
   }
   return filtered;
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isNetworkDatabaseType,
+  shouldBroadcastEmbeddedMutation,
   isVsCodeWebview,
   testLiveConnection,
   saveLiveConnection,
@@ -28,6 +29,15 @@ test('isNetworkDatabaseType distinguishes embedded vs network engines', () => {
   assert.equal(isNetworkDatabaseType('duckdb'), false);
   assert.equal(isNetworkDatabaseType('postgres'), true);
   assert.equal(isNetworkDatabaseType('redis'), true);
+});
+
+test('shouldBroadcastEmbeddedMutation only broadcasts successful embedded write queries', () => {
+  assert.equal(shouldBroadcastEmbeddedMutation('sqlite', "UPDATE customers SET first_name = 'A' WHERE id = 1;"), true);
+  assert.equal(shouldBroadcastEmbeddedMutation('duckdb', 'CREATE TABLE t (id INT);'), true);
+  assert.equal(shouldBroadcastEmbeddedMutation('sqlite', 'SELECT * FROM customers;'), false);
+  assert.equal(shouldBroadcastEmbeddedMutation('sqlite', "UPDATE customers SET first_name = 'A';", 'constraint failed'), false);
+  assert.equal(shouldBroadcastEmbeddedMutation('postgres', "UPDATE customers SET first_name = 'A' WHERE id = 1;"), false);
+  assert.equal(shouldBroadcastEmbeddedMutation('mysql', 'DROP TABLE t;'), false);
 });
 
 test('isVsCodeWebview reflects presence of VS Code API', () => {

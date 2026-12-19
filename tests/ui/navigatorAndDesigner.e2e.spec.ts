@@ -16,6 +16,11 @@ test.describe('Database Navigator, Context Menus & Visual Table Designer Regress
     await expect(page.getByText('orders', { exact: true }).first()).toBeVisible();
     await filterBox.fill('');
 
+    // Single-clicking a table expands its columns inline without opening a Table Details tab (no SELECT *)
+    await page.getByText('orders', { exact: true }).first().click();
+    await expect(page.getByText('customer_id', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'orders' })).toHaveCount(0);
+
     // Open Visual Table Designer via Create New Table button
     await page.getByRole('button', { name: 'Create New Table' }).first().click();
     const createHeading = page.getByRole('heading', { name: /Create New Table/i }).first();
@@ -57,8 +62,13 @@ test.describe('Database Navigator, Context Menus & Visual Table Designer Regress
     await page.getByText('View Menu SQLite').first().click();
     await page.getByText('Views', { exact: true }).click();
 
-    const firstView = page.locator('[title^="Click to query view"]').first();
+    const firstView = page.locator('[title*="double-click to query view"]').first();
     await expect(firstView).toBeVisible();
+
+    // Single-clicking a view must NOT auto-run a SELECT query
+    await firstView.click();
+    await expect(page.locator('table tbody tr')).toHaveCount(0);
+
     await firstView.click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Edit View Definition/i }).click();
 

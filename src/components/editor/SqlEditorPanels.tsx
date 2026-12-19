@@ -12,7 +12,7 @@ import {
   Cpu,
   Columns,
 } from 'lucide-react';
-import { QueryResult, DatabaseConnection } from '../../types/database';
+import { QueryResult, DatabaseConnection, DatabaseType, TableDefinition } from '../../types/database';
 import {
   SqlCompletionItem,
   SqlCompletionResult,
@@ -322,6 +322,9 @@ export function ResultsBottomPanel({
   result,
   onLoadMoreRows,
   onRefresh,
+  editableTable,
+  dialect,
+  onCommitChanges,
   connectionName,
   databaseName,
 }: {
@@ -330,6 +333,9 @@ export function ResultsBottomPanel({
   result: QueryResult | null;
   onLoadMoreRows: () => Promise<void>;
   onRefresh: () => void;
+  editableTable?: TableDefinition | null;
+  dialect?: DatabaseType;
+  onCommitChanges?: (statements: string[]) => Promise<void>;
   connectionName: string;
   databaseName: string;
 }) {
@@ -356,11 +362,15 @@ export function ResultsBottomPanel({
       <DataGrid
         columns={result.columns}
         rows={result.rows}
+        tableName={editableTable?.name}
+        schemaColumns={editableTable?.columns}
+        dialect={dialect}
         executionTimeMs={result.executionTimeMs}
         fetchTimeMs={result.fetchTimeMs}
         hasMore={result.hasMore}
         onLoadMore={onLoadMoreRows}
         onRefresh={onRefresh}
+        onCommitChanges={onCommitChanges}
       />
     );
   };

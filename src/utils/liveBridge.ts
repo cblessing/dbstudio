@@ -58,8 +58,19 @@ function ensureRpcListener(): void {
   listenerAttached = true;
 }
 
+const MUTATION_SQL_PATTERN = /^\s*(?:INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE|EXEC)\b/i;
+
 export function isNetworkDatabaseType(type: DatabaseType): boolean {
   return type !== 'sqlite' && type !== 'duckdb';
+}
+
+export function shouldBroadcastEmbeddedMutation(
+  connType: DatabaseType,
+  query: string,
+  error?: string
+): boolean {
+  if (error || isNetworkDatabaseType(connType)) return false;
+  return MUTATION_SQL_PATTERN.test(query);
 }
 
 export function isVsCodeWebview(): boolean {

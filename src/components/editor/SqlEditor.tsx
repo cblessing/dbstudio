@@ -12,6 +12,7 @@ import {
   SqlEditorToolbar,
   ResultsBottomPanel,
 } from './SqlEditorPanels';
+import { detectEditableTableFromQuery } from '../grid/stagedGridEditing';
 
 interface SqlEditorProps {
   initialQuery?: string;
@@ -40,6 +41,24 @@ function resolveCurrentConnection(
 
 const NAV_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End']);
 
+function resolveEditableTable(
+  result: QueryResult | null,
+  conn: DatabaseConnection | null
+) {
+  if (!result || !conn) return null;
+  return detectEditableTableFromQuery(result.query, conn.schemas.flatMap((s) => s.tables));
+}
+
+async function executeCommitBatch(
+  statements: string[],
+  execute: SqlEditorProps['onExecuteQuery']
+): Promise<void> {
+  for (const sql of statements) {
+    const res = await execute(sql);
+    if (res.error) throw new Error(res.error);
+  }
+}
+
 export const SqlEditor: React.FC<SqlEditorProps> = ({
   initialQuery = '',
   onExecuteQuery,
@@ -50,6 +69,7 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   onSelectConnection,
 }) => {
   const [prevInitialQuery, setPrevInitialQuery] = useState(initialQuery);
+  const [prevConnectionId, setPrevConnectionId] = useState(connectionId);
   const [query, setQuery] = useState(initialQuery);
 
   if (initialQuery !== prevInitialQuery) {
@@ -60,6 +80,12 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   const [isExecuting, setIsExecuting] = useState(false);
   const [result, setResult] = useState<QueryResult | null>(null);
   const [activeBottomTab, setActiveBottomTab] = useState<'grid' | 'explain' | 'messages'>('grid');
+
+  if (connectionId !== prevConnectionId) {
+    setPrevConnectionId(connectionId);
+    setResult(null);
+    setActiveBottomTab('grid');
+  }
   const [editorHeight, setEditorHeight] = useState<number>(210);
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
   const [completionResult, setCompletionResult] = useState<SqlCompletionResult | null>(null);
@@ -79,6 +105,13 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
   }, [onExecuteQuery]);
 
   const currentConnection = resolveCurrentConnection(connections, connectionId, connectionName);
+  const editableTable = resolveEditableTable(result, currentConnection);
+
+  const handleCommitGridChanges = async (statements: string[]) => {
+    await executeCommitBatch(statements, onExecuteQueryRef.current);
+    if (result?.query) await runQuery(result.query);
+  };
+  const commitHandler = editableTable ? handleCommitGridChanges : undefined;
 
   const updateCompletionPopup = (
     textValue: string,
@@ -446,6 +479,9 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
           result={result}
           onLoadMoreRows={handleLoadMoreRows}
           onRefresh={() => runQuery()}
+          editableTable={editableTable}
+          dialect={currentConnection?.type}
+          onCommitChanges={commitHandler}
           connectionName={connectionName}
           databaseName={databaseName}
         />
