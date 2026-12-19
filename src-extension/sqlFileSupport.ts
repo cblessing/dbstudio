@@ -1,10 +1,23 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
-import { extractSqlStatements, findStatementAtLine } from './sqlStatements';
+import {
+  DetectedFileDialect,
+  SUPPORTED_DB_EXTENSIONS,
+  SUPPORTED_DB_FILE_GLOBS,
+  SUPPORTED_DB_LANGUAGE_IDS,
+  buildDialectConflictWarning,
+  detectDocumentDialect,
+} from './dbFileDialect';
+import { extractDocumentStatements, findStatementAtLine } from './sqlStatements';
 
 export const SQL_FILE_CONNECTION_KEY = 'dbstudio.sqlFileConnectionId';
 const DEFAULT_SQLITE_CONNECTION_ID = 'conn_sqlite_local';
+const DEFAULT_SQLITE_CONNECTION: ConnectionSummary = {
+  id: DEFAULT_SQLITE_CONNECTION_ID,
+  name: 'Local SQLite',
+  type: 'sqlite',
+};
 
 interface ConnectionSummary {
   id: string;
@@ -18,9 +31,44 @@ export interface SqlFileSupportDeps {
   runQueryInPanel: (sql: string, connectionId: string, title: string, explain: boolean) => void;
 }
 
+function detectEditorDialect(editor?: vscode.TextEditor): DetectedFileDialect | null {
+  if (!editor?.document) return null;
+  return detectDocumentDialect({
+    languageId: editor.document.languageId,
+    filePath: editor.document.uri?.fsPath,
+    text: editor.document.getText(),
+  });
+}
+
+function setDbFileContext(isDbFile: boolean): void {
+  if (typeof vscode.commands?.executeCommand !== 'function') return;
+  try {
+    void Promise.resolve(
+      vscode.commands.executeCommand('setContext', 'databaseStudio.isDbFile', isDbFile)
+    ).catch(() => {});
+  } catch {
+    // Ignore optional context failures in minimal test hosts.
+  }
+}
+
+function createWarningBackgroundColor(): vscode.ThemeColor | undefined {
+  if (typeof vscode.ThemeColor === 'function') {
+    return new vscode.ThemeColor('statusBarItem.warningBackground');
+  }
+  return undefined;
+}
+
 export class SqlCodeLensProvider implements vscode.CodeLensProvider {
   public provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
-    const statements = extractSqlStatements(document.getText());
+    const text = document.getText();
+    const detected = detectDocumentDialect({
+      languageId: document.languageId,
+      filePath: document.uri?.fsPath,
+      text,
+    });
+    if (!detected) return [];
+
+    const statements = extractDocumentStatements(text, detected.parserMode);
     const lenses: vscode.CodeLens[] = [];
     for (const stmt of statements) {
       const range = new vscode.Range(stmt.startLine, 0, stmt.startLine, 0);
@@ -29,13 +77,17 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
           title: '$(play) Run in Database Studio',
           command: 'database-studio.runSqlFromFile',
           arguments: [stmt.sql, document.uri.fsPath, false],
-        }),
-        new vscode.CodeLens(range, {
-          title: '$(git-commit) Explain',
-          command: 'database-studio.runSqlFromFile',
-          arguments: [stmt.sql, document.uri.fsPath, true],
         })
       );
+      if (detected.supportsExplain) {
+        lenses.push(
+          new vscode.CodeLens(range, {
+            title: '$(git-commit) Explain',
+            command: 'database-studio.runSqlFromFile',
+            arguments: [stmt.sql, document.uri.fsPath, true],
+          })
+        );
+      }
     }
     return lenses;
   }
@@ -52,8 +104,11 @@ export async function handleOpenSqlFileMessage(webview: vscode.Webview): Promise
   try {
     const selected = await vscode.window.showOpenDialog({
       canSelectMany: false,
-      openLabel: 'Open SQL File',
-      filters: { 'SQL Files': ['sql'] },
+      openLabel: 'Open Database Script',
+      filters: {
+        'Database Scripts': SUPPORTED_DB_EXTENSIONS,
+        'All Files': ['*'],
+      },
     });
     if (!selected || selected.length === 0) return;
 
@@ -77,25 +132,46 @@ export function resolveActiveSqlText(editor: vscode.TextEditor): string {
     return editor.document.getText(editor.selection).trim();
   }
   const fullText = editor.document.getText();
-  const statements = extractSqlStatements(fullText);
+  const detected = detectEditorDialect(editor);
+  const statements = extractDocumentStatements(fullText, detected?.parserMode ?? 'sql');
   const current = findStatementAtLine(statements, editor.selection.active.line);
   return current ? current.sql : fullText.trim();
 }
 
-function buildQuickPickItems(connections: ConnectionSummary[]) {
-  if (connections.length === 0) {
-    return [
-      {
-        label: 'Local SQLite (Embedded)',
-        description: 'sqlite',
-        connId: DEFAULT_SQLITE_CONNECTION_ID,
-      },
-    ];
+interface ConnectionQuickPickItem extends vscode.QuickPickItem {
+  connId: string;
+}
+
+function buildQuickPickItems(
+  connections: ConnectionSummary[],
+  detected: DetectedFileDialect | null
+): ConnectionQuickPickItem[] {
+  const source: ConnectionSummary[] =
+    connections.length > 0
+      ? connections
+      : [{ ...DEFAULT_SQLITE_CONNECTION, name: 'Local SQLite (Embedded)' }];
+
+  const showRecommended = Boolean(detected && detected.dialect !== 'sql');
+  const items = source.map((conn) => {
+    const connType = (conn.type ?? 'sqlite').toLowerCase();
+    const isMatch = Boolean(showRecommended && detected?.compatibleTypes.includes(connType));
+    return {
+      label: conn.name || conn.id,
+      description: conn.database ? `${conn.type ?? 'db'} (${conn.database})` : conn.type ?? 'db',
+      detail: isMatch ? `Recommended for ${detected!.label}` : undefined,
+      connId: conn.id,
+      isMatch,
+    };
+  });
+
+  if (showRecommended) {
+    items.sort((a, b) => Number(b.isMatch) - Number(a.isMatch));
   }
-  return connections.map((conn) => ({
-    label: conn.name || conn.id,
-    description: conn.database ? `${conn.type ?? 'db'} (${conn.database})` : conn.type ?? 'db',
-    connId: conn.id,
+  return items.map(({ label, description, detail, connId }) => ({
+    label,
+    description,
+    detail,
+    connId,
   }));
 }
 
@@ -120,37 +196,58 @@ export class SqlConnectionStatusBar implements vscode.Disposable {
     if (typeof vscode.window?.createStatusBarItem === 'function') {
       this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
       this.item.command = 'database-studio.selectSqlConnection';
-      this.item.tooltip = 'Select Database Studio connection for .sql files';
+      this.item.tooltip = 'Select Database Studio connection for database files';
     }
+  }
+
+  public getSelectedConnection(): ConnectionSummary {
+    const connections = this.getConnections();
+    const selected = this.selectedConnectionId
+      ? connections.find((c) => c.id === this.selectedConnectionId)
+      : undefined;
+    if (selected) return selected;
+    if (connections.length > 0 && connections[0].id) return connections[0];
+    return DEFAULT_SQLITE_CONNECTION;
   }
 
   public getSelectedConnectionId(): string {
-    const connections = this.getConnections();
-    if (this.selectedConnectionId && connections.some((c) => c.id === this.selectedConnectionId)) {
-      return this.selectedConnectionId;
-    }
-    if (connections.length > 0 && connections[0].id) {
-      return connections[0].id;
-    }
-    return DEFAULT_SQLITE_CONNECTION_ID;
+    return this.getSelectedConnection().id;
   }
 
   public refresh(editor?: vscode.TextEditor): void {
+    const detected = detectEditorDialect(editor);
+    setDbFileContext(Boolean(detected));
     if (!this.item) return;
-    if (editor?.document.languageId === 'sql') {
-      const connId = this.getSelectedConnectionId();
-      const label = resolveConnectionDisplayName(this.getConnections(), connId);
-      this.item.text = `$(database) DB Studio: ${label}`;
-      this.item.show();
+
+    if (!detected) {
+      this.item.backgroundColor = undefined;
+      this.item.hide();
       return;
     }
-    this.item.hide();
+
+    const selected = this.getSelectedConnection();
+    const label = resolveConnectionDisplayName(this.getConnections(), selected.id);
+    const warning = buildDialectConflictWarning(detected, selected.type);
+    if (warning) {
+      this.item.text = `$(warning) ${warning}`;
+      this.item.tooltip = `${warning}. Active connection: ${label}. Click to switch connection (running queries is still allowed).`;
+      this.item.backgroundColor = createWarningBackgroundColor();
+    } else {
+      this.item.backgroundColor = undefined;
+      this.item.text =
+        detected.dialect === 'sql'
+          ? `$(database) DB Studio: ${label}`
+          : `$(database) DB Studio: ${label} (${detected.label})`;
+      this.item.tooltip = 'Select Database Studio connection for database files';
+    }
+    this.item.show();
   }
 
   public async pickConnection(): Promise<string | undefined> {
-    const items = buildQuickPickItems(this.getConnections());
+    const detected = detectEditorDialect(vscode.window.activeTextEditor);
+    const items = buildQuickPickItems(this.getConnections(), detected);
     const picked = await vscode.window.showQuickPick(items, {
-      placeHolder: 'Select Database Studio connection for .sql files',
+      placeHolder: 'Select Database Studio connection for database files',
     });
     if (!picked) return undefined;
 
@@ -200,6 +297,13 @@ function registerRunActiveFileCommand(
   });
 }
 
+function buildCodeLensSelector(): vscode.DocumentSelector {
+  return [
+    ...SUPPORTED_DB_LANGUAGE_IDS.map((language) => ({ language })),
+    ...SUPPORTED_DB_FILE_GLOBS.map((pattern) => ({ pattern })),
+  ];
+}
+
 export function registerSqlFileSupport(
   context: vscode.ExtensionContext,
   deps: SqlFileSupportDeps
@@ -218,12 +322,30 @@ export function registerSqlFileSupport(
 
   if (typeof vscode.languages?.registerCodeLensProvider === 'function') {
     subscriptions.push(
-      vscode.languages.registerCodeLensProvider({ language: 'sql' }, new SqlCodeLensProvider())
+      vscode.languages.registerCodeLensProvider(buildCodeLensSelector(), new SqlCodeLensProvider())
     );
   }
   if (typeof vscode.window?.onDidChangeActiveTextEditor === 'function') {
     subscriptions.push(
       vscode.window.onDidChangeActiveTextEditor((editor) => statusBar.refresh(editor))
+    );
+  }
+  if (typeof vscode.workspace?.onDidOpenTextDocument === 'function') {
+    subscriptions.push(
+      vscode.workspace.onDidOpenTextDocument((doc) => {
+        if (vscode.window.activeTextEditor?.document === doc) {
+          statusBar.refresh(vscode.window.activeTextEditor);
+        }
+      })
+    );
+  }
+  if (typeof vscode.workspace?.onDidChangeTextDocument === 'function') {
+    subscriptions.push(
+      vscode.workspace.onDidChangeTextDocument((event) => {
+        if (vscode.window.activeTextEditor?.document === event.document) {
+          statusBar.refresh(vscode.window.activeTextEditor);
+        }
+      })
     );
   }
 

@@ -383,7 +383,7 @@ export const SqlEditor: React.FC<SqlEditorProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[#1e1e1e] text-[#cccccc] font-sans text-xs">
-      <input ref={fileInputRef} type="file" accept=".sql,text/plain" onChange={handleFileInputChange} className="hidden" aria-label="Open SQL file input" />
+      <input ref={fileInputRef} type="file" accept=".sql,.dsql,.plsql,.pls,.pks,.pkb,.pgsql,.psql,.mysql,.tsql,.redis,.mongodb,.mql,.txt" onChange={handleFileInputChange} className="hidden" aria-label="Open SQL file input" />
       <SqlEditorToolbar
         isExecuting={isExecuting}
         hasSelection={Boolean(selectedText)}

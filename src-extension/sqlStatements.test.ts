@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { extractSqlStatements, findStatementAtLine } from './sqlStatements';
+import {
+  extractDocumentStatements,
+  extractMongoStatements,
+  extractRedisStatements,
+  extractSqlStatements,
+  findStatementAtLine,
+} from './sqlStatements';
 
 test('extractSqlStatements returns empty list for empty, whitespace, or comment-only SQL', () => {
   assert.deepEqual(extractSqlStatements(''), []);
@@ -62,6 +68,64 @@ test('extractSqlStatements ignores semicolons inside quotes, comments, and dolla
   assert.equal(stmts[2].sql, 'DO $body$ BEGIN PERFORM 3; END; $body$');
 });
 
+test('extractSqlStatements preserves PL/SQL compound blocks and ignores standalone slash', () => {
+  const text = [
+    'DECLARE',
+    '  v_cnt NUMBER;',
+    'BEGIN',
+    '  SELECT CASE WHEN 1 = 1 THEN 1 ELSE 0 END INTO v_cnt FROM dual;',
+    '  IF v_cnt > 0 THEN',
+    '    LOOP',
+    '      EXIT;',
+    '    END LOOP;',
+    '  END IF;',
+    '  CASE v_cnt',
+    '    WHEN 1 THEN NULL;',
+    '  END CASE;',
+    '  BEGIN',
+    '    NULL;',
+    '  END;',
+    'END;',
+    '  /  -- run block',
+    'SELECT * FROM dual;',
+  ].join('\n');
+
+  const stmts = extractSqlStatements(text);
+  assert.equal(stmts.length, 2);
+  assert.ok(stmts[0].sql.startsWith('DECLARE'));
+  assert.ok(stmts[0].sql.endsWith('END;'));
+  assert.equal(stmts[1].sql, 'SELECT * FROM dual');
+});
+
+test('extractSqlStatements handles named END, Oracle alternative quotes, and transaction BEGIN', () => {
+  const text = [
+    "CREATE PROCEDURE p IS BEGIN SELECT q'[a;b]', q'{c;d}', q'(e;f)', q'<g;h>', q'!i;j!' FROM dual; END p;",
+    '/',
+    "SELECT seq'x' FROM dual;",
+    'BEGIN TRANSACTION;',
+    'BEGIN;',
+    'SELECT 1',
+    'GO -- batch end',
+    'GOTO label_name;',
+    'SELECT 2;',
+    'BEGIN',
+  ].join('\n');
+
+  const stmts = extractSqlStatements(text);
+  assert.equal(stmts[0].sql.endsWith('END p;'), true);
+  assert.equal(stmts[1].sql, "SELECT seq'x' FROM dual");
+  assert.equal(stmts[2].sql, 'BEGIN TRANSACTION');
+  assert.equal(stmts[3].sql, 'BEGIN');
+  assert.equal(stmts[4].sql, 'SELECT 1');
+  assert.equal(stmts[5].sql, 'GOTO label_name');
+  assert.equal(stmts[6].sql, 'SELECT 2');
+  assert.equal(stmts[7].sql, 'BEGIN');
+
+  const unclosedOracle = extractSqlStatements("SELECT q'[unterminated; text");
+  assert.equal(unclosedOracle.length, 1);
+  assert.equal(unclosedOracle[0].sql, "SELECT q'[unterminated; text");
+});
+
 test('extractSqlStatements handles standalone dollar sign and unclosed tokens safely', () => {
   const stmts = extractSqlStatements('SELECT $1; -- trailing\n/* unclosed comment');
   assert.equal(stmts.length, 1);
@@ -74,23 +138,75 @@ test('extractSqlStatements handles standalone dollar sign and unclosed tokens sa
   const unclosedDollar = extractSqlStatements('SELECT $$unterminated; still open');
   assert.equal(unclosedDollar.length, 1);
   assert.equal(unclosedDollar[0].sql, 'SELECT $$unterminated; still open');
+
+  const trailingSlash = extractSqlStatements('SELECT 1\n/');
+  assert.equal(trailingSlash.length, 1);
+  assert.equal(trailingSlash[0].sql, 'SELECT 1');
+
+  const unclosedBlockCommentAfterBegin = extractSqlStatements('BEGIN /* unclosed');
+  assert.equal(unclosedBlockCommentAfterBegin.length, 1);
+
+  const inlineDivision = extractSqlStatements('SELECT 4 / 2; SELECT 1 FROM t;');
+  assert.equal(inlineDivision.length, 2);
+  assert.equal(inlineDivision[0].sql, 'SELECT 4 / 2');
+
+  const leadingSlashOnly = extractSqlStatements('/\nSELECT 1;');
+  assert.equal(leadingSlashOnly.length, 1);
+  assert.equal(leadingSlashOnly[0].sql, 'SELECT 1');
+
+  const trailingQ = extractSqlStatements("SELECT q'x' FROM dual;");
+  assert.equal(trailingQ.length, 1);
+  const qAtEof = extractSqlStatements("SELECT q'");
+  assert.equal(qAtEof.length, 1);
+});
+
+test('extractRedisStatements and extractMongoStatements parse non-SQL scripts', () => {
+  const redis = extractRedisStatements('# comment\r\n  -- also comment\r\n\r\n  PING\r\nGET user:1');
+  assert.deepEqual(
+    redis.map((s) => ({ sql: s.sql, startLine: s.startLine, startChar: s.startChar })),
+    [
+      { sql: 'PING', startLine: 3, startChar: 2 },
+      { sql: 'GET user:1', startLine: 4, startChar: 0 },
+    ]
+  );
+
+  const mongo = extractMongoStatements(
+    [
+      '// ping command',
+      '/* block comment */',
+      '{ "ping": 1 }',
+      '{ "find": "users", "filter": { "note": "a}\\"b" } }',
+      "'str'",
+    ].join('\n')
+  );
+  assert.equal(mongo.length, 2);
+  assert.equal(mongo[0].sql, '{ "ping": 1 }');
+  assert.equal(mongo[0].startLine, 2);
+  assert.equal(mongo[1].sql, '{ "find": "users", "filter": { "note": "a}\\"b" } }');
+
+  // Fallback to SQL parser when no JSON object exists
+  const mongoFallback = extractMongoStatements('SELECT 1;');
+  assert.equal(mongoFallback.length, 1);
+  assert.equal(mongoFallback[0].sql, 'SELECT 1');
+
+  // Unbalanced closing brace outside object is ignored
+  assert.equal(extractMongoStatements('} { "ok": 1 }').length, 1);
+
+  assert.equal(extractDocumentStatements('PING', 'redis').length, 1);
+  assert.equal(extractDocumentStatements('{ "ping": 1 }', 'mongodb').length, 1);
+  assert.equal(extractDocumentStatements('SELECT 1;', 'sql').length, 1);
 });
 
 test('findStatementAtLine selects direct match, nearest preceding, or first statement', () => {
   assert.equal(findStatementAtLine([], 0), undefined);
 
-  const text = '\n\nSELECT 1;\n\nSELECT 2\nFROM dual;\n\n';
+  const text = '\n\nSELECT 1;\n\nSELECT 2\nFROM orders;\n\n';
   const stmts = extractSqlStatements(text);
   assert.equal(stmts.length, 2);
 
-  // Before first statement -> falls back to first
   assert.equal(findStatementAtLine(stmts, 0)?.sql, 'SELECT 1');
-  // Directly inside first statement
   assert.equal(findStatementAtLine(stmts, 2)?.sql, 'SELECT 1');
-  // Blank line after first statement -> nearest preceding
   assert.equal(findStatementAtLine(stmts, 3)?.sql, 'SELECT 1');
-  // Directly inside multi-line second statement
-  assert.equal(findStatementAtLine(stmts, 5)?.sql, 'SELECT 2\nFROM dual');
-  // Trailing blank line after second statement -> nearest preceding
-  assert.equal(findStatementAtLine(stmts, 7)?.sql, 'SELECT 2\nFROM dual');
+  assert.equal(findStatementAtLine(stmts, 5)?.sql, 'SELECT 2\nFROM orders');
+  assert.equal(findStatementAtLine(stmts, 7)?.sql, 'SELECT 2\nFROM orders');
 });

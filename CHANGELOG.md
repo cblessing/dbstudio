@@ -5,11 +5,13 @@ All notable changes to **Database Studio** will be documented in this file.
 ## [1.5.0] - Pre-Release
 
 ### Added
-- **Native `.sql` File Support & Run CodeLens (#1)**:
-  - Added **Open `.sql`** and **Save `.sql`** toolbar actions in the SQL Console (using native VS Code file dialogs/filesystem APIs when hosted, with browser file input/download fallback).
-  - Added **`Run in Database Studio`** and **`Explain`** CodeLens actions above each parsed SQL statement in `.sql` files, plus an `editor/title` run button for the active `.sql` file (`database-studio.runActiveSqlFile`).
-  - Added a `.sql` status bar connection picker (`database-studio.selectSqlConnection`) persisted in `globalState` and shown automatically for SQL editors.
-  - Reuses a side-by-side results panel (`ViewColumn.Beside`) when running or explaining statements from `.sql` files.
+- **Universal Database Script Support, Dialect Detection & Run CodeLens (#1)**:
+  - Added **Open `.sql`** and **Save `.sql`** toolbar actions in the SQL Console (using native VS Code file dialogs/filesystem APIs when hosted, with browser file input/download fallback) supporting SQL dialects, Redis, and MongoDB scripts.
+  - Added **`Run in Database Studio`** and **`Explain`** CodeLens actions (Run-only for Redis/MongoDB) across all supported database file extensions (`.sql`, `.dsql`, `.plsql`, `.pls`, `.pks`, `.pkb`, `.pck`, `.pgsql`, `.psql`, `.mysql`, `.tsql`, `.bqsql`, `.chsql`, `.redis`, `.mongodb`, `.mql`, `.mongodb.js`) and language IDs (`sql`, `plsql`, `oraclesql`, `oracle`, `pgsql`, `postgres`, `postgresql`, `mysql`, `tsql`, `mssql`, `sqlite`, `duckdb`, `clickhouse`, `snowflake`, `bigquery`, `redshift`, `redis`, `mongodb`), plus an `editor/title` run button (`database-studio.runActiveSqlFile`).
+  - Added dialect detection from file extension, language ID, and high-confidence content heuristics (PL/SQL, PostgreSQL, T-SQL) with a **non-blocking warning-colored status bar alert** (e.g., `Warning: PL/SQL detected for MS SQL connection`) using `statusBarItem.warningBackground` when the active connection conflicts with the detected file type.
+  - Added dialect-aware statement splitting for PL/SQL `BEGIN ... END;` blocks, Oracle `q'[...]'` quotes, standalone `/` and T-SQL `GO` batch separators, Redis line commands, and MongoDB JSON command objects.
+  - Added a status bar connection picker (`database-studio.selectSqlConnection`) persisted in `globalState` that prioritizes recommended connections for the detected dialect and updates immediately when files open, edit, or switch tabs.
+  - Reuses a side-by-side results panel (`ViewColumn.Beside`) when running or explaining statements from database script files.
 
 ## [1.4.0] - Stable Release
 

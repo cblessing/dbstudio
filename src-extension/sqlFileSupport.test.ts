@@ -4,19 +4,25 @@ import Module, { createRequire } from 'node:module';
 
 function createVscodeMock() {
   const commands = new Map<string, (...args: any[]) => any>();
+  const contextCalls: Array<{ key: string; value: unknown }> = [];
   const shownErrors: string[] = [];
   let editorChangeCb: ((editor: any) => void) | null = null;
+  let openDocCb: ((doc: any) => void) | null = null;
+  let changeDocCb: ((event: any) => void) | null = null;
   let registeredCodeLensProvider: any = null;
+  let registeredSelector: any = null;
   let nextOpenDialogResult: any[] | undefined = undefined;
   let nextReadFileImpl: (uri: any) => Promise<Uint8Array> = async () =>
     Buffer.from('SELECT 1;', 'utf8');
   let nextQuickPickResult: any = undefined;
+  let lastQuickPickItems: any[] = [];
   let activeTextEditor: any = undefined;
 
   const statusBarItem = {
     text: '',
     command: '',
     tooltip: '',
+    backgroundColor: undefined as any,
     visible: false,
     disposed: false,
     show() {
@@ -43,18 +49,27 @@ function createVscodeMock() {
     constructor(public range: MockRange, public command?: any) {}
   }
 
+  class MockThemeColor {
+    constructor(public id: string) {}
+  }
+
   const vscodeMock = {
     Range: MockRange,
     CodeLens: MockCodeLens,
+    ThemeColor: MockThemeColor,
     StatusBarAlignment: { Left: 1, Right: 2 },
     commands: {
       registerCommand: (id: string, cb: (...args: any[]) => any) => {
         commands.set(id, cb);
         return { dispose: () => {} };
       },
+      executeCommand: async (id: string, key: string, value: unknown) => {
+        if (id === 'setContext') contextCalls.push({ key, value });
+      },
     },
     languages: {
-      registerCodeLensProvider: (_selector: any, provider: any) => {
+      registerCodeLensProvider: (selector: any, provider: any) => {
+        registeredSelector = selector;
         registeredCodeLensProvider = provider;
         return { dispose: () => {} };
       },
@@ -73,6 +88,7 @@ function createVscodeMock() {
       },
       showOpenDialog: async () => nextOpenDialogResult,
       showQuickPick: async (items: any[]) => {
+        lastQuickPickItems = items;
         if (typeof nextQuickPickResult === 'function') return nextQuickPickResult(items);
         return nextQuickPickResult;
       },
@@ -82,16 +98,29 @@ function createVscodeMock() {
       fs: {
         readFile: (uri: any) => nextReadFileImpl(uri),
       },
+      onDidOpenTextDocument: (cb: (doc: any) => void) => {
+        openDocCb = cb;
+        return { dispose: () => {} };
+      },
+      onDidChangeTextDocument: (cb: (event: any) => void) => {
+        changeDocCb = cb;
+        return { dispose: () => {} };
+      },
     },
   };
 
   return {
     vscodeMock,
     commands,
+    contextCalls,
     shownErrors,
     statusBarItem,
     getEditorChangeCb: () => editorChangeCb,
+    getOpenDocCb: () => openDocCb,
+    getChangeDocCb: () => changeDocCb,
     getCodeLensProvider: () => registeredCodeLensProvider,
+    getRegisteredSelector: () => registeredSelector,
+    getLastQuickPickItems: () => lastQuickPickItems,
     setOpenDialogResult: (val: any[] | undefined) => {
       nextOpenDialogResult = val;
     },
@@ -124,16 +153,17 @@ function loadSqlFileSupportWithMock(vscodeMock: any) {
   }
 }
 
-test('SqlCodeLensProvider emits Run and Explain lenses anchored to each statement', () => {
+test('SqlCodeLensProvider emits Run/Explain for SQL, Run-only for Redis/MongoDB, and none for non-DB', () => {
   const mock = createVscodeMock();
   const { SqlCodeLensProvider } = loadSqlFileSupportWithMock(mock.vscodeMock);
   const provider = new SqlCodeLensProvider();
 
-  const doc: any = {
+  const sqlDoc: any = {
+    languageId: 'sql',
     uri: { fsPath: '/workspace/queries/users.sql' },
     getText: () => '-- header\nSELECT * FROM users;\nSELECT * FROM orders;',
   };
-  const lenses = provider.provideCodeLenses(doc) as any[];
+  const lenses = provider.provideCodeLenses(sqlDoc) as any[];
   assert.equal(lenses.length, 4);
   assert.equal(lenses[0].range.startLine, 1);
   assert.equal(lenses[0].command.title, '$(play) Run in Database Studio');
@@ -149,15 +179,45 @@ test('SqlCodeLensProvider emits Run and Explain lenses anchored to each statemen
     true,
   ]);
   assert.equal(lenses[2].range.startLine, 2);
+
+  // Redis -> Run only (no Explain)
+  const redisDoc: any = {
+    languageId: 'plaintext',
+    uri: { fsPath: '/workspace/cache.redis' },
+    getText: () => 'PING\nGET session:1',
+  };
+  const redisLenses = provider.provideCodeLenses(redisDoc) as any[];
+  assert.equal(redisLenses.length, 2);
+  assert.equal(redisLenses[0].command.title, '$(play) Run in Database Studio');
+
+  // MongoDB -> Run only (no Explain)
+  const mongoDoc: any = {
+    languageId: 'javascript',
+    uri: { fsPath: '/workspace/query.mongodb.js' },
+    getText: () => '{ "ping": 1 }',
+  };
+  const mongoLenses = provider.provideCodeLenses(mongoDoc) as any[];
+  assert.equal(mongoLenses.length, 1);
+  assert.equal(mongoLenses[0].command.title, '$(play) Run in Database Studio');
+
+  // Non-DB file -> no lenses
+  const tsDoc: any = {
+    languageId: 'typescript',
+    uri: { fsPath: '/workspace/index.ts' },
+    getText: () => 'export const x = 1;',
+  };
+  assert.deepEqual(provider.provideCodeLenses(tsDoc), []);
 });
 
-test('resolveActiveSqlText prefers selection, then cursor statement, then full text', () => {
+test('resolveActiveSqlText prefers selection, then cursor statement (including Redis), then full text', () => {
   const mock = createVscodeMock();
   const { resolveActiveSqlText } = loadSqlFileSupportWithMock(mock.vscodeMock);
 
   const selectedEditor: any = {
     selection: { isEmpty: false, active: { line: 0 } },
     document: {
+      languageId: 'sql',
+      uri: { fsPath: '/a.sql' },
       getText: (sel?: any) => (sel ? '  SELECT 42;  ' : 'SELECT 1; SELECT 2;'),
     },
   };
@@ -166,14 +226,28 @@ test('resolveActiveSqlText prefers selection, then cursor statement, then full t
   const cursorEditor: any = {
     selection: { isEmpty: true, active: { line: 2 } },
     document: {
-      getText: () => 'SELECT 1;\n\nSELECT 2 FROM dual;',
+      languageId: 'sql',
+      uri: { fsPath: '/a.sql' },
+      getText: () => 'SELECT 1;\n\nSELECT 2 FROM orders;',
     },
   };
-  assert.equal(resolveActiveSqlText(cursorEditor), 'SELECT 2 FROM dual');
+  assert.equal(resolveActiveSqlText(cursorEditor), 'SELECT 2 FROM orders');
+
+  const redisEditor: any = {
+    selection: { isEmpty: true, active: { line: 1 } },
+    document: {
+      languageId: 'plaintext',
+      uri: { fsPath: '/cache.redis' },
+      getText: () => 'PING\nGET k1',
+    },
+  };
+  assert.equal(resolveActiveSqlText(redisEditor), 'GET k1');
 
   const commentOnlyEditor: any = {
     selection: { isEmpty: true, active: { line: 0 } },
     document: {
+      languageId: 'sql',
+      uri: { fsPath: '/a.sql' },
       getText: () => '  -- comment only  ',
     },
   };
@@ -192,13 +266,11 @@ test('handleOpenSqlFileMessage handles success, cancel, and read errors', async 
     },
   };
 
-  // Cancel dialog -> no message, no error
   mock.setOpenDialogResult(undefined);
   await handleOpenSqlFileMessage(webview);
   assert.equal(posted.length, 0);
   assert.equal(mock.shownErrors.length, 0);
 
-  // Success -> posts openSqlFileResult
   mock.setOpenDialogResult([{ fsPath: '/tmp/report.sql', toString: () => 'file:///tmp/report.sql' }]);
   mock.setReadFileImpl(async () => Buffer.from('SELECT id FROM customers;', 'utf8'));
   await handleOpenSqlFileMessage(webview);
@@ -208,7 +280,6 @@ test('handleOpenSqlFileMessage handles success, cancel, and read errors', async 
     content: 'SELECT id FROM customers;',
   });
 
-  // Read error -> surfaces via showErrorMessage
   mock.setReadFileImpl(async () => {
     throw new Error('EACCES: denied');
   });
@@ -217,7 +288,7 @@ test('handleOpenSqlFileMessage handles success, cancel, and read errors', async 
   assert.match(mock.shownErrors[0], /EACCES: denied/);
 });
 
-test('SqlConnectionStatusBar and registerSqlFileSupport persist selection and dispatch runs', async () => {
+test('SqlConnectionStatusBar shows non-blocking warning color on conflict, prioritizes matches, and refreshes on doc changes', async () => {
   const mock = createVscodeMock();
   const { registerSqlFileSupport, SQL_FILE_CONNECTION_KEY } = loadSqlFileSupportWithMock(
     mock.vscodeMock
@@ -231,18 +302,20 @@ test('SqlConnectionStatusBar and registerSqlFileSupport persist selection and di
     },
   };
   const connections = [
-    { id: 'conn_pg', name: 'Prod PG', type: 'postgres', database: 'app' },
-    { id: 'conn_mysql', name: 'Analytics MySQL', type: 'mysql', database: 'bi' },
+    { id: 'conn_mssql', name: 'Corp MS SQL', type: 'sqlserver', database: 'erp' },
+    { id: 'conn_oracle', name: 'Prod Oracle', type: 'oracle', database: 'ORCL' },
+    { id: 'conn_pg', name: 'Analytics PG', type: 'postgres', database: 'bi' },
   ];
   const runs: Array<{ sql: string; connId: string; title: string; explain: boolean }> = [];
   const context: any = { globalState, subscriptions: [] };
 
-  const sqlEditor: any = {
-    document: {
-      languageId: 'sql',
-      uri: { fsPath: '/repo/sales.sql' },
-      getText: () => 'SELECT * FROM sales;\nSELECT 2;',
-    },
+  const plsqlDoc: any = {
+    languageId: 'sql',
+    uri: { fsPath: '/repo/proc.sql' },
+    getText: () => 'DECLARE v_x NUMBER; BEGIN NULL; END;\n/',
+  };
+  const plsqlEditor: any = {
+    document: plsqlDoc,
     selection: { isEmpty: true, active: { line: 0 } },
   };
   const tsEditor: any = {
@@ -250,56 +323,151 @@ test('SqlConnectionStatusBar and registerSqlFileSupport persist selection and di
     selection: { isEmpty: true, active: { line: 0 } },
   };
 
-  mock.setActiveEditor(sqlEditor);
+  mock.setActiveEditor(plsqlEditor);
   const support = registerSqlFileSupport(context, {
     getConnections: () => connections,
     runQueryInPanel: (sql, connId, title, explain) => runs.push({ sql, connId, title, explain }),
   });
 
-  assert.equal(mock.statusBarItem.visible, true);
-  assert.equal(mock.statusBarItem.text, '$(database) DB Studio: Prod PG');
-  assert.ok(mock.getCodeLensProvider(), 'CodeLens provider should be registered');
+  // Selector covers both language IDs and glob patterns
+  assert.ok(Array.isArray(mock.getRegisteredSelector()));
+  assert.ok(mock.getRegisteredSelector().some((s: any) => s.language === 'plsql'));
+  assert.ok(mock.getRegisteredSelector().some((s: any) => s.pattern === '**/*.mongodb.js'));
 
-  // Hide on non-SQL editor, show again on SQL editor
-  mock.getEditorChangeCb()!(tsEditor);
-  assert.equal(mock.statusBarItem.visible, false);
-  mock.setActiveEditor(sqlEditor);
-  support.refreshStatusBar();
+  // Conflict warning shown with warningBackground
   assert.equal(mock.statusBarItem.visible, true);
+  assert.equal(
+    mock.statusBarItem.text,
+    '$(warning) Warning: PL/SQL detected for MS SQL connection'
+  );
+  assert.equal(mock.statusBarItem.backgroundColor?.id, 'statusBarItem.warningBackground');
+  assert.deepEqual(mock.contextCalls.at(-1), { key: 'databaseStudio.isDbFile', value: true });
 
-  // Pick second connection via QuickPick -> persists to globalState
-  mock.setQuickPickResult((items: any[]) => items[1]);
+  // Running is NOT blocked even during a dialect conflict
+  mock.commands.get('database-studio.runSqlFromFile')!(
+    'DECLARE v_x NUMBER; BEGIN NULL; END;',
+    '/repo/proc.sql',
+    false
+  );
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].connId, 'conn_mssql');
+
+  // Empty SQL is ignored
+  mock.commands.get('database-studio.runSqlFromFile')!('   ', '/repo/proc.sql', false);
+  assert.equal(runs.length, 1);
+
+  // QuickPick sorts matching Oracle connection first and marks it recommended
+  mock.setQuickPickResult((items: any[]) => items[0]);
   await mock.commands.get('database-studio.selectSqlConnection')!();
-  assert.equal(storage.get(SQL_FILE_CONNECTION_KEY), 'conn_mysql');
-  assert.equal(mock.statusBarItem.text, '$(database) DB Studio: Analytics MySQL');
+  assert.equal(mock.getLastQuickPickItems()[0].connId, 'conn_oracle');
+  assert.equal(mock.getLastQuickPickItems()[0].detail, 'Recommended for PL/SQL');
+  assert.equal(storage.get(SQL_FILE_CONNECTION_KEY), 'conn_oracle');
+
+  // Warning cleared once matching connection is active
+  assert.equal(mock.statusBarItem.backgroundColor, undefined);
+  assert.equal(mock.statusBarItem.text, '$(database) DB Studio: Prod Oracle (PL/SQL)');
 
   // Cancel QuickPick keeps current selection
   mock.setQuickPickResult(undefined);
   await mock.commands.get('database-studio.selectSqlConnection')!();
-  assert.equal(storage.get(SQL_FILE_CONNECTION_KEY), 'conn_mysql');
+  assert.equal(storage.get(SQL_FILE_CONNECTION_KEY), 'conn_oracle');
 
-  // Run command from CodeLens (with explain=true)
-  mock.commands.get('database-studio.runSqlFromFile')!('SELECT 99', '/repo/sales.sql', true);
-  assert.deepEqual(runs[0], {
-    sql: 'SELECT 99',
-    connId: 'conn_mysql',
-    title: 'sales.sql Results',
-    explain: true,
-  });
-  // Empty SQL is ignored
-  mock.commands.get('database-studio.runSqlFromFile')!('   ', '/repo/sales.sql', false);
-  assert.equal(runs.length, 1);
+  // Non-DB editor hides item, clears warning background, updates context
+  mock.getEditorChangeCb()!(tsEditor);
+  assert.equal(mock.statusBarItem.visible, false);
+  assert.equal(mock.statusBarItem.backgroundColor, undefined);
+  assert.deepEqual(mock.contextCalls.at(-1), { key: 'databaseStudio.isDbFile', value: false });
 
-  // Run active .sql file command picks statement at cursor
+  // Document open & change events refresh status bar only for active doc
+  mock.setActiveEditor(plsqlEditor);
+  mock.getOpenDocCb()!(tsEditor.document);
+  assert.equal(mock.statusBarItem.visible, false);
+  mock.getOpenDocCb()!(plsqlDoc);
+  assert.equal(mock.statusBarItem.visible, true);
+
+  plsqlDoc.getText = () => 'SELECT * FROM dual;';
+  mock.getChangeDocCb()!({ document: tsEditor.document });
+  mock.getChangeDocCb()!({ document: plsqlDoc });
+  support.refreshStatusBar();
+  assert.equal(mock.statusBarItem.visible, true);
+
+  // Run active file command dispatches statement at cursor
   mock.commands.get('database-studio.runActiveSqlFile')!();
-  assert.deepEqual(runs[1], {
-    sql: 'SELECT * FROM sales',
-    connId: 'conn_mysql',
-    title: 'sales.sql Results',
-    explain: false,
-  });
+  assert.equal(runs[1].connId, 'conn_oracle');
+  assert.equal(runs[1].title, 'proc.sql Results');
 
   // Dispose status bar item
   context.subscriptions[0].dispose();
   assert.equal(mock.statusBarItem.disposed, true);
+});
+
+test('registerSqlFileSupport handles empty connections, missing optional VS Code APIs, and edge cases', async () => {
+  const mock = createVscodeMock();
+  // Simulate minimal host without ThemeColor, executeCommand error, no file path, empty connections
+  mock.vscodeMock.ThemeColor = undefined as any;
+  mock.vscodeMock.commands.executeCommand = () => {
+    throw new Error('setContext unavailable');
+  };
+  mock.vscodeMock.workspace.fs = undefined as any;
+  const { registerSqlFileSupport, handleOpenSqlFileMessage } = loadSqlFileSupportWithMock(
+    mock.vscodeMock
+  );
+
+  const runs: Array<{ sql: string; connId: string; title: string; explain: boolean }> = [];
+  const context: any = { globalState: undefined, subscriptions: [] };
+  mock.setActiveEditor(undefined);
+
+  registerSqlFileSupport(context, {
+    getConnections: () => [],
+    runQueryInPanel: (sql, connId, title, explain) => runs.push({ sql, connId, title, explain }),
+  });
+  assert.equal(mock.statusBarItem.visible, false);
+
+  // runActiveSqlFile with no active editor is a no-op
+  mock.commands.get('database-studio.runActiveSqlFile')!();
+  assert.equal(runs.length, 0);
+
+  // runSqlFromFile without filePath defaults title to SQL Results and connId to Local SQLite
+  mock.commands.get('database-studio.runSqlFromFile')!('SELECT 1', undefined, false);
+  assert.deepEqual(runs[0], {
+    sql: 'SELECT 1',
+    connId: 'conn_sqlite_local',
+    title: 'SQL Results',
+    explain: false,
+  });
+
+  // Active PL/SQL editor with empty connections and no ThemeColor still shows warning text safely
+  const plsqlEditor: any = {
+    document: {
+      languageId: 'sql',
+      uri: { fsPath: '' },
+      getText: () => 'DECLARE v NUMBER; BEGIN NULL; END;',
+    },
+    selection: { isEmpty: true, active: { line: 0 } },
+  };
+  mock.setActiveEditor(plsqlEditor);
+  mock.getEditorChangeCb()!(plsqlEditor);
+  assert.equal(
+    mock.statusBarItem.text,
+    '$(warning) Warning: PL/SQL detected for SQLite connection'
+  );
+  assert.equal(mock.statusBarItem.backgroundColor, undefined);
+
+  // QuickPick with empty connections offers Local SQLite (Embedded)
+  mock.setQuickPickResult((items: any[]) => items[0]);
+  await mock.commands.get('database-studio.selectSqlConnection')!();
+  assert.equal(mock.getLastQuickPickItems()[0].connId, 'conn_sqlite_local');
+
+  // Empty active file with runActiveSqlFile is ignored
+  mock.setActiveEditor({
+    document: { languageId: 'sql', uri: { fsPath: '/empty.sql' }, getText: () => '   ' },
+    selection: { isEmpty: true, active: { line: 0 } },
+  });
+  mock.commands.get('database-studio.runActiveSqlFile')!();
+  assert.equal(runs.length, 1);
+
+  // Open SQL file fallback to fs.promises.readFile surfaces ENOENT cleanly
+  mock.setOpenDialogResult([{ fsPath: '/nonexistent-dbstudio-test.sql', toString: () => '' }]);
+  await handleOpenSqlFileMessage({ postMessage: async () => true } as any);
+  assert.equal(mock.shownErrors.length, 1);
 });
