@@ -2,6 +2,18 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.4.0] - Stable Release
+
+Promotes all verified features and hardening from the `1.3.0` pre-release channel.
+
+### Added
+- **DBeaver-Style Staged Data Grid Editing (#7)**: Bottom status bar **Save**, **Cancel**, **Edit Cell**, **Add Row**, **Duplicate Row**, and **Delete Row** controls (disabled until a cell is selected in an editable grid), cell right-click **Edit Cell**, `onBlur` auto-staging, and `Tab` / `Shift+Tab` cell navigation.
+- **Safer Database Navigator Click Behavior**: Single-clicking Tables, Views, or Routines expands/collapses columns inline without auto-running queries; double-click or hover/context-menu actions open Data or SQL Console tabs.
+
+### Fixed
+- **Cross-Webview ContextMenu Dismissal**: Right-click popups now close automatically on `window.blur`, outside `focusin`, `visibilitychange`, and capture-phase `mousedown`.
+- **Embedded SQLite Persistence & Cross-Connection Isolation**: Resolved SQLite assets via `document.baseURI`, added deterministic `ddlHistory` replay inside `databaseManager.init()` with `globalState` persistence, isolated embedded SQLite instances and DDL history per `connectionId`, scoped Navigator DDL and `Edit Columns` to the clicked connection, prevented live DB and failed queries from leaking into SQLite history, and cleared stale SQL Console results when switching connections.
+
 ## [1.3.0] - Pre-Release
 
 ### Added
