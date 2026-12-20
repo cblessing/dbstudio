@@ -66,8 +66,8 @@ async function verifySqlFileCodeLens() {
   assert.equal(lenses.length, 9, `Expected 9 CodeLenses (3 statements x 3), got ${lenses.length}`);
   for (let i = 0; i < 3; i++) {
     const base = i * 3;
-    assert.match(lenses[base].command.title, /Run against /);
-    assert.match(lenses[base + 1].command.title, /Change target connection/);
+    assert.match(lenses[base].command.title, /Run on /);
+    assert.match(lenses[base + 1].command.title, /Change connection/);
     assert.match(lenses[base + 2].command.title, /Explain$/);
   }
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');

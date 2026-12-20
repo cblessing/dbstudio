@@ -170,7 +170,7 @@ function loadSqlFileSupportWithMock(vscodeMock: any) {
   }
 }
 
-test('SqlCodeLensProvider emits Run against target, Change target connection, then Explain', () => {
+test('SqlCodeLensProvider emits Run on connection, Change connection, then Explain', () => {
   const mock = createVscodeMock();
   const { SqlCodeLensProvider } = loadSqlFileSupportWithMock(mock.vscodeMock);
   const provider = new SqlCodeLensProvider();
@@ -183,13 +183,13 @@ test('SqlCodeLensProvider emits Run against target, Change target connection, th
   const lenses = provider.provideCodeLenses(sqlDoc) as any[];
   assert.equal(lenses.length, 6);
   assert.equal(lenses[0].range.startLine, 1);
-  assert.equal(lenses[0].command.title, '$(play) Run against Local SQLite');
+  assert.equal(lenses[0].command.title, '$(play) Run on Local SQLite');
   assert.deepEqual(lenses[0].command.arguments, [
     'SELECT * FROM users',
     '/workspace/queries/users.sql',
     false,
   ]);
-  assert.equal(lenses[1].command.title, '$(database) Change target connection');
+  assert.equal(lenses[1].command.title, '$(database) Change connection');
   assert.equal(lenses[1].command.command, 'database-studio.selectSqlConnection');
   assert.equal(lenses[2].command.title, '$(git-commit) Explain');
   assert.deepEqual(lenses[2].command.arguments, [
@@ -199,7 +199,7 @@ test('SqlCodeLensProvider emits Run against target, Change target connection, th
   ]);
   assert.equal(lenses[3].range.startLine, 2);
 
-  // Dialect mismatch shows warning inline on Change target connection lens while keeping Explain last
+  // Dialect mismatch shows warning inline on Change connection lens while keeping Explain last
   const mssqlProvider = new SqlCodeLensProvider(() => ({
     id: 'conn_mssql',
     name: 'Corp MS SQL',
@@ -212,18 +212,18 @@ test('SqlCodeLensProvider emits Run against target, Change target connection, th
   };
   const mismatchLenses = mssqlProvider.provideCodeLenses(plsqlDoc) as any[];
   assert.equal(mismatchLenses.length, 3);
-  assert.equal(mismatchLenses[0].command.title, '$(play) Run against Corp MS SQL');
+  assert.equal(mismatchLenses[0].command.title, '$(play) Run on Corp MS SQL');
   assert.equal(
     mismatchLenses[1].command.title,
-    '$(warning) Change target connection (PL/SQL detected)'
+    '$(warning) Change connection (PL/SQL detected)'
   );
   assert.equal(
     mismatchLenses[1].command.tooltip,
-    'Warning: PL/SQL detected for MS SQL connection. Click to switch target connection.'
+    'Warning: PL/SQL detected for MS SQL connection. Click to switch connection.'
   );
   assert.equal(mismatchLenses[2].command.title, '$(git-commit) Explain');
 
-  // Redis -> Run + Change target connection (no Explain; warns against SQLite target)
+  // Redis -> Run + Change connection (no Explain; warns against SQLite target)
   const redisDoc: any = {
     languageId: 'plaintext',
     uri: { fsPath: '/workspace/cache.redis' },
@@ -231,10 +231,10 @@ test('SqlCodeLensProvider emits Run against target, Change target connection, th
   };
   const redisLenses = provider.provideCodeLenses(redisDoc) as any[];
   assert.equal(redisLenses.length, 4);
-  assert.equal(redisLenses[0].command.title, '$(play) Run against Local SQLite');
+  assert.equal(redisLenses[0].command.title, '$(play) Run on Local SQLite');
   assert.equal(
     redisLenses[1].command.title,
-    '$(warning) Change target connection (Redis detected)'
+    '$(warning) Change connection (Redis detected)'
   );
 
   // Redis with matching Redis target clears warning and keeps Explain omitted
@@ -245,11 +245,11 @@ test('SqlCodeLensProvider emits Run against target, Change target connection, th
   }));
   const matchingRedisLenses = redisProvider.provideCodeLenses(redisDoc) as any[];
   assert.equal(matchingRedisLenses.length, 4);
-  assert.equal(matchingRedisLenses[0].command.title, '$(play) Run against Local Redis');
-  assert.equal(matchingRedisLenses[1].command.title, '$(database) Change target connection');
+  assert.equal(matchingRedisLenses[0].command.title, '$(play) Run on Local Redis');
+  assert.equal(matchingRedisLenses[1].command.title, '$(database) Change connection');
   redisProvider.dispose();
 
-  // MongoDB -> Run + Change target connection (no Explain; warns against SQLite target)
+  // MongoDB -> Run + Change connection (no Explain; warns against SQLite target)
   const mongoDoc: any = {
     languageId: 'javascript',
     uri: { fsPath: '/workspace/query.mongodb.js' },
@@ -257,10 +257,10 @@ test('SqlCodeLensProvider emits Run against target, Change target connection, th
   };
   const mongoLenses = provider.provideCodeLenses(mongoDoc) as any[];
   assert.equal(mongoLenses.length, 2);
-  assert.equal(mongoLenses[0].command.title, '$(play) Run against Local SQLite');
+  assert.equal(mongoLenses[0].command.title, '$(play) Run on Local SQLite');
   assert.equal(
     mongoLenses[1].command.title,
-    '$(warning) Change target connection (MongoDB detected)'
+    '$(warning) Change connection (MongoDB detected)'
   );
 
   // Non-DB file -> no lenses
@@ -438,8 +438,8 @@ test('SqlConnectionStatusBar shows non-blocking warning color on conflict, prior
   assert.equal(mock.statusBarItem.backgroundColor, undefined);
   assert.equal(mock.statusBarItem.text, '$(database) DB Studio: Prod Oracle (PL/SQL)');
   const updatedLenses = mock.getCodeLensProvider().provideCodeLenses(plsqlDoc) as any[];
-  assert.equal(updatedLenses[0].command.title, '$(play) Run against Prod Oracle');
-  assert.equal(updatedLenses[1].command.title, '$(database) Change target connection');
+  assert.equal(updatedLenses[0].command.title, '$(play) Run on Prod Oracle');
+  assert.equal(updatedLenses[1].command.title, '$(database) Change connection');
   assert.equal(updatedLenses[2].command.title, '$(git-commit) Explain');
 
   // Cancel QuickPick keeps current selection

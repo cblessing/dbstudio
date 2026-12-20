@@ -78,17 +78,17 @@ function buildStatementLenses(
   const range = new vscode.Range(stmt.startLine, 0, stmt.startLine, 0);
   const lenses: vscode.CodeLens[] = [
     new vscode.CodeLens(range, {
-      title: `$(play) Run against ${target.name}`,
+      title: `$(play) Run on ${target.name}`,
       command: 'database-studio.runSqlFromFile',
       arguments: [stmt.sql, filePath, false],
     }),
     new vscode.CodeLens(range, {
       title: warning
-        ? `$(warning) Change target connection (${detected.label} detected)`
-        : '$(database) Change target connection',
+        ? `$(warning) Change connection (${detected.label} detected)`
+        : '$(database) Change connection',
       tooltip: warning
-        ? `${warning}. Click to switch target connection.`
-        : 'Select Database Studio target connection',
+        ? `${warning}. Click to switch connection.`
+        : 'Select Database Studio connection',
       command: 'database-studio.selectSqlConnection',
     }),
   ];
