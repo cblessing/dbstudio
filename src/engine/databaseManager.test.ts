@@ -724,7 +724,7 @@ test('embedded databaseManager isolates mutations per connectionId', async () =>
   assert.notEqual(resB.rows[0]?.first_name, 'OnlyInConnA');
 });
 
-test('compiled out/extension.js loads all 8 live drivers cleanly without node_modules', async () => {
+test('compiled out/extension.js loads all 8 live drivers and ssh2 cleanly without node_modules', async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
@@ -798,6 +798,35 @@ test('compiled out/extension.js loads all 8 live drivers cleanly without node_mo
         `${type} driver failed to load from isolated bundle: ${res.message}`
       );
     }
+
+    const sshRes = await service.testConnection(
+      {
+        id: 'iso_ssh_postgres',
+        type: 'postgres',
+        host: '127.0.0.1',
+        port: 5432,
+        database: 'dbstudio',
+        username: 'tester',
+        ssl: false,
+        rejectUnauthorized: true,
+        timeoutMs: 500,
+        ssh: {
+          enabled: true,
+          host: '127.0.0.1',
+          port: 1,
+          username: 'tunneluser',
+          authMethod: 'password',
+        },
+      },
+      'not-a-real-password',
+      'not-a-real-ssh-password'
+    );
+    assert.equal(sshRes.success, false, 'ssh2 should fail to connect to closed port 1');
+    assert.doesNotMatch(
+      sshRes.message,
+      /could not be loaded|Cannot find module/i,
+      `ssh2 failed to load from isolated bundle: ${sshRes.message}`
+    );
   } finally {
     CjsModule._load = origLoad;
     fs.rmSync(tmpDir, { recursive: true, force: true });
