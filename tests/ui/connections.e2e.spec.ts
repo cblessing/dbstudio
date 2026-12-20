@@ -90,15 +90,19 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     });
     await expect(page.getByText('Imported SQLite Profile').first()).toBeVisible();
 
-    // Imported profile starts disconnected and exposes a visible Connect icon immediately
+    // Imported profile starts disconnected; Connect icon appears on hover (not when unhovered)
     const connectImportedBtn = page.getByRole('button', { name: 'Connect Imported SQLite Profile' });
-    await expect(connectImportedBtn).toBeVisible();
     const importedLabel = page.getByText('Imported SQLite Profile').first();
     const importedRow = importedLabel.locator('..').locator('..');
     const importedSchemaRow = importedRow.locator('..').getByText('main', { exact: true });
+    await expect(page.getByLabel(/Imported SQLite Profile status: Disconnected/i)).toBeVisible();
+    await expect(connectImportedBtn).toBeAttached();
+    await expect(connectImportedBtn.locator('..')).toHaveCSS('opacity', '0');
 
-    // Connecting does NOT auto-expand the connection node
+    // Connecting via hover icon does NOT auto-expand the connection node
     await expect(importedSchemaRow).toBeHidden();
+    await importedLabel.hover();
+    await expect(connectImportedBtn).toBeVisible();
     await connectImportedBtn.click();
     await expect(page.getByLabel(/Imported SQLite Profile status: Connected/i)).toBeVisible();
     await expect(importedSchemaRow).toBeHidden();
@@ -112,7 +116,7 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     // Disconnecting via right-click context menu does NOT collapse the expanded node
     await importedLabel.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
-    await expect(connectImportedBtn).toBeVisible();
+    await expect(page.getByLabel(/Imported SQLite Profile status: Disconnected/i)).toBeVisible();
     await expect(importedSchemaRow).toBeVisible();
 
     // Clicking the connection name label collapses it
@@ -128,7 +132,7 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     // Disconnect via root hover icon button
     await importedLabel.hover();
     await page.getByRole('button', { name: 'Disconnect Imported SQLite Profile' }).click();
-    await expect(connectImportedBtn).toBeVisible();
+    await expect(page.getByLabel(/Imported SQLite Profile status: Disconnected/i)).toBeVisible();
 
     expect(errors).toEqual([]);
   });
@@ -203,6 +207,7 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
       buffer: Buffer.from(importPayload, 'utf8'),
     });
 
+    await page.getByText('Failing PG').first().hover();
     await page.getByRole('button', { name: 'Connect Failing PG' }).click();
 
     const alert = page.getByRole('alert');
@@ -223,6 +228,7 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     await page.getByRole('button', { name: 'Cancel' }).click();
 
     // Retry and verify dismiss button clears banner
+    await page.getByText('Failing PG').first().hover();
     await page.getByRole('button', { name: 'Connect Failing PG' }).click();
     await expect(alert).toBeVisible();
     await page.getByRole('button', { name: 'Dismiss connection error' }).click();

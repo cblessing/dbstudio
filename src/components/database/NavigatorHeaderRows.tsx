@@ -214,7 +214,7 @@ export function ConnectionTreeHeader({
 }) {
   const consoleLabel = getConsoleActionLabel(conn.type);
   const dot = getConnectionDotProps(conn);
-  const isConnected = conn.status === 'connected';
+  const isConnecting = conn.status === 'connecting';
 
   return (
     <div
@@ -246,9 +246,9 @@ export function ConnectionTreeHeader({
       <div className="flex items-center gap-1 ml-1 shrink-0">
         <div
           className={
-            isConnected
-              ? 'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 flex items-center'
-              : 'opacity-100 flex items-center'
+            isConnecting
+              ? 'opacity-100 flex items-center'
+              : 'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 flex items-center'
           }
         >
           <ConnectionPowerButton
