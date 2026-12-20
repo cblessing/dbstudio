@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { expandConnectionToSchema } from './helpers';
 
 async function createSqliteConnection(page: import('@playwright/test').Page, name: string) {
   await page.getByRole('button', { name: 'New Database Connection' }).click();
@@ -114,8 +115,8 @@ test.describe('Database Studio Webview UI Regression', () => {
     await page.goto('/');
     await createSqliteConnection(page, 'View Export SQLite');
 
-    // Expand connection -> Views folder -> right-click first view -> SELECT * FROM ...
-    await page.getByText('View Export SQLite').first().click();
+    // Expand connection -> main -> Views folder -> right-click first view -> SELECT * FROM ...
+    await expandConnectionToSchema(page, 'View Export SQLite');
     await page.getByText('Views', { exact: true }).click();
 
     // Right-click the first view

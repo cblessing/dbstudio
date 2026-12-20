@@ -104,7 +104,7 @@ const TABLES_GROUP: ObjectGroupSpec = {
   label: 'Tables',
   singularLabel: 'Table',
   colorClass: 'text-blue-400',
-  defaultExpanded: true,
+  defaultExpanded: false,
   supportsCreate: true,
 };
 
@@ -162,7 +162,7 @@ const GROUPS_BY_ENGINE: Partial<Record<DatabaseType, ObjectGroupSpec[]>> = {
       label: 'Collections',
       singularLabel: 'Collection',
       colorClass: 'text-emerald-400',
-      defaultExpanded: true,
+      defaultExpanded: false,
       supportsCreate: false,
     },
     { ...VIEWS_GROUP, supportsCreate: false },
@@ -173,7 +173,7 @@ const GROUPS_BY_ENGINE: Partial<Record<DatabaseType, ObjectGroupSpec[]>> = {
       label: 'Keyspace',
       singularLabel: 'Keyspace',
       colorClass: 'text-rose-400',
-      defaultExpanded: true,
+      defaultExpanded: false,
       supportsCreate: false,
     },
   ],

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { createEmbeddedConnection } from './helpers';
+import { createEmbeddedConnection, expandConnectionToTables } from './helpers';
 
 test.describe('SQL Console & Data Grid Interactions Regression', () => {
   test('supports Execute Selection, autocomplete popup, and connection switching', async ({ page }) => {
@@ -57,7 +57,7 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await createEmbeddedConnection(page, 'SQLite', 'Grid Mutation SQLite');
 
     // Open customers table via double-click
-    await page.getByText('Grid Mutation SQLite').first().click();
+    await expandConnectionToTables(page, 'Grid Mutation SQLite');
     await page.getByText('customers', { exact: true }).first().dblclick();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
@@ -167,7 +167,7 @@ test.describe('SQL Console & Data Grid Interactions Regression', () => {
     await createEmbeddedConnection(page, 'SQLite', 'Editable Table SQLite');
 
     // Open reviews table in TableDetailsView via double-click
-    await page.getByText('Editable Table SQLite').first().click();
+    await expandConnectionToTables(page, 'Editable Table SQLite');
     await page.getByText('reviews', { exact: true }).first().dblclick();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();

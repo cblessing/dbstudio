@@ -17,7 +17,7 @@ import {
   buildSchemaContextMenuItems,
   NavigatorMenuCallbacks,
 } from './navigatorContextMenus';
-import { ObjectGroupSpec } from '../../utils/navigatorObjects';
+import { ObjectGroupKind, ObjectGroupSpec } from '../../utils/navigatorObjects';
 import { SchemaObjectGroups } from './NavigatorTreeNodes';
 import {
   NavigatorHeader,
@@ -32,6 +32,9 @@ import {
   createEmptyNavigatorState,
   loadInitialNavigatorState,
   saveNavigatorState,
+  toggleConnectionState,
+  toggleSchemaState,
+  toggleObjectGroupState,
 } from '../../utils/navigatorState';
 import { Database, Search } from 'lucide-react';
 
@@ -114,28 +117,23 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
     });
   };
 
-  const toggleConnection = (id: string) => {
-    updateNavState((prev) => ({
-      ...prev,
-      connections: { ...prev.connections, [id]: !prev.connections[id] },
-    }));
-    onSelectConnection(id);
+  const toggleConnection = (conn: DatabaseConnection, recursive: boolean) => {
+    updateNavState((prev) => toggleConnectionState(prev, conn, recursive));
+    onSelectConnection(conn.id);
   };
 
-  const toggleSchema = (key: string) =>
-    updateNavState((prev) => ({
-      ...prev,
-      schemas: { ...prev.schemas, [key]: !(prev.schemas[key] ?? true) },
-    }));
+  const toggleSchema = (
+    conn: DatabaseConnection,
+    schema: DatabaseConnection['schemas'][number],
+    recursive: boolean
+  ) => updateNavState((prev) => toggleSchemaState(prev, conn, schema, recursive));
 
-  const toggleObjectGroup = (groupKey: string, defaultExpanded = false) =>
-    updateNavState((prev) => ({
-      ...prev,
-      objectGroups: {
-        ...prev.objectGroups,
-        [groupKey]: !(prev.objectGroups[groupKey] ?? defaultExpanded),
-      },
-    }));
+  const toggleObjectGroup = (
+    schemaKey: string,
+    kind: ObjectGroupKind,
+    schema: DatabaseConnection['schemas'][number],
+    recursive: boolean
+  ) => updateNavState((prev) => toggleObjectGroupState(prev, schemaKey, kind, schema, recursive));
 
   const handleCollapseAll = () => updateNavState(() => createEmptyNavigatorState());
 
@@ -336,7 +334,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                   isExpanded={isConnExpanded}
                   isActive={isActive}
                   isRefreshing={refreshingConnId === conn.id}
-                  onToggleConnection={() => toggleConnection(conn.id)}
+                  onToggleConnection={(e) => toggleConnection(conn, e.altKey)}
                   onContextMenu={(e) => handleConnectionContextMenu(e, conn)}
                   onOpenSqlEditor={() => onOpenSqlEditor(conn.id)}
                   onConnectConnection={
@@ -357,7 +355,8 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                   <div className="pl-3.5">
                     {conn.schemas.map((schema) => {
                       const schemaKey = `${conn.id}_${schema.name}`;
-                      const isSchemaExpanded = navState.schemas[schemaKey] ?? true;
+                      const isSchemaExpanded =
+                        Boolean(searchTerm) || Boolean(navState.schemas[schemaKey]);
 
                       return (
                         <div key={schema.name} className="mt-0.5">
@@ -365,7 +364,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                             conn={conn}
                             schemaName={schema.name}
                             isExpanded={isSchemaExpanded}
-                            onToggle={() => toggleSchema(schemaKey)}
+                            onToggle={(e) => toggleSchema(conn, schema, e.altKey)}
                             onContextMenu={(e) => handleSchemaContextMenu(e, conn.id, schema.name)}
                             onOpenSqlEditor={() => onOpenSqlEditor(conn.id)}
                             onOpenERDiagram={() => onOpenERDiagram(conn.id)}
@@ -383,7 +382,9 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                               expandedObjectGroups={navState.objectGroups}
                               expandedTables={navState.tables}
                               expandedViews={navState.views}
-                              onToggleObjectGroup={toggleObjectGroup}
+                              onToggleObjectGroup={(kind, recursive) =>
+                                toggleObjectGroup(schemaKey, kind, schema, recursive)
+                              }
                               onToggleTable={(k) =>
                                 updateNavState((p) => ({
                                   ...p,

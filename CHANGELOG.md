@@ -2,6 +2,14 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.5.1] - Pre-Release
+
+### Changed
+- **Standard Database Navigator Collapse/Expand Defaults & `Alt+Click` Recursion**:
+  - Never-expanded schemas (`main`, `public`, etc.) and object groups (`Tables`, `Collections`, `Keyspace`) now start collapsed so expanding unfolds one level at a time.
+  - Normal collapse and re-expand of a parent node preserves the expanded/collapsed state of its children, while **Collapse All** resets all tree states so subsequent expansions start fresh and collapsed.
+  - Added **`Alt+Click`** on connections, schemas, and object groups (`Tables`, `Views`, etc.) to recursively expand or collapse their entire subtree.
+
 ## [1.5.0] - Pre-Release
 
 ### Added

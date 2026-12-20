@@ -16,3 +16,25 @@ export async function createEmbeddedConnection(
   await configDialog.getByRole('button', { name: 'Connect and Save Database' }).click();
   await expect(page.getByText(name).first()).toBeVisible();
 }
+
+export async function expandConnectionToSchema(
+  page: Page,
+  connName: string,
+  schemaName = 'main'
+): Promise<void> {
+  await page.getByText(connName).first().click();
+  const schemaRow = page.getByText(schemaName, { exact: true }).first();
+  await expect(schemaRow).toBeVisible();
+  await schemaRow.click();
+}
+
+export async function expandConnectionToTables(
+  page: Page,
+  connName: string,
+  schemaName = 'main'
+): Promise<void> {
+  await expandConnectionToSchema(page, connName, schemaName);
+  const tablesRow = page.getByText('Tables', { exact: true }).first();
+  await expect(tablesRow).toBeVisible();
+  await tablesRow.click();
+}

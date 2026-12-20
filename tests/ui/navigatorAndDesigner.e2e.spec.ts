@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createEmbeddedConnection } from './helpers';
+import { createEmbeddedConnection, expandConnectionToSchema, expandConnectionToTables } from './helpers';
 
 test.describe('Database Navigator, Context Menus & Visual Table Designer Regression', () => {
   test('filters navigator objects, opens Table View Data tabs, and creates/drops a table via Table Designer', async ({ page }) => {
@@ -10,7 +10,7 @@ test.describe('Database Navigator, Context Menus & Visual Table Designer Regress
     await createEmbeddedConnection(page, 'SQLite', 'Nav Designer SQLite');
 
     // Expand connection -> filter database objects
-    await page.getByText('Nav Designer SQLite').first().click();
+    await expandConnectionToTables(page, 'Nav Designer SQLite');
     const filterBox = page.getByRole('textbox', { name: 'Filter database objects' });
     await filterBox.fill('orders');
     await expect(page.getByText('orders', { exact: true }).first()).toBeVisible();
@@ -59,7 +59,7 @@ test.describe('Database Navigator, Context Menus & Visual Table Designer Regress
     await page.goto('/');
     await createEmbeddedConnection(page, 'SQLite', 'View Menu SQLite');
 
-    await page.getByText('View Menu SQLite').first().click();
+    await expandConnectionToSchema(page, 'View Menu SQLite');
     await page.getByText('Views', { exact: true }).click();
 
     const firstView = page.locator('[title*="double-click to query view"]').first();

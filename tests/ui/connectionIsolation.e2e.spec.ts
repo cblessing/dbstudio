@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createEmbeddedConnection } from './helpers';
+import { createEmbeddedConnection, expandConnectionToTables } from './helpers';
 
 test.describe('Cross-Connection Isolation Regression', () => {
   test('clears stale SQL Console results when switching active connection dropdown', async ({ page }) => {
@@ -31,7 +31,7 @@ test.describe('Cross-Connection Isolation Regression', () => {
     await createEmbeddedConnection(page, 'SQLite', 'Schema Iso B');
 
     // Expand Schema Iso A and open Edit Columns on reviews
-    await page.getByText('Schema Iso A').first().click();
+    await expandConnectionToTables(page, 'Schema Iso A');
     await page.getByRole('button', { name: 'Edit columns in reviews' }).first().click({ force: true });
     await expect(page.getByRole('heading', { name: /Edit Table Structure: reviews/i })).toBeVisible();
 
@@ -42,7 +42,7 @@ test.describe('Cross-Connection Isolation Regression', () => {
     await page.getByRole('button', { name: 'Close dialog' }).click();
 
     // Open reviews on Schema Iso B -> Columns tab must NOT contain iso_a_only_col
-    await page.getByText('Schema Iso B').first().click();
+    await expandConnectionToTables(page, 'Schema Iso B');
     await page.getByText('reviews', { exact: true }).first().dblclick();
     await page.getByRole('button', { name: /^Columns \(/ }).click();
     await expect(page.getByText('iso_a_only_col')).toHaveCount(0);
@@ -55,14 +55,14 @@ test.describe('Cross-Connection Isolation Regression', () => {
 
     // Collapse all, then expand ONLY Data Iso One and Truncate its reviews table (while Data Iso Two is active)
     await page.getByRole('button', { name: 'Collapse All' }).click();
-    await page.getByText('Data Iso One').first().click();
+    await expandConnectionToTables(page, 'Data Iso One');
     await page.getByText('reviews', { exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Truncate Table/i }).click();
     await page.getByRole('button', { name: /Truncate|Confirm/i }).last().click();
 
     // Collapse all, then expand ONLY Data Iso Two and open its reviews table -> rows must still be intact
     await page.getByRole('button', { name: 'Collapse All' }).click();
-    await page.getByText('Data Iso Two').first().click();
+    await expandConnectionToTables(page, 'Data Iso Two');
     await page.getByText('reviews', { exact: true }).dblclick();
     await expect(page.locator('table tbody tr').first()).toBeVisible();
   });

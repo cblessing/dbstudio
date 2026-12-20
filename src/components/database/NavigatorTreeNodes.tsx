@@ -8,6 +8,7 @@ import {
   ColumnDefinition,
 } from '../../types/database';
 import {
+  ObjectGroupKind,
   ObjectGroupSpec,
   generateCreateObjectTemplateSql,
   getObjectGroupsForEngine,
@@ -44,7 +45,7 @@ function ObjectGroupHeader({
   isExpanded: boolean;
   folderColorClass: string;
   title: string;
-  onToggle: () => void;
+  onToggle: (e: React.MouseEvent) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   onCreateClick?: () => void;
   createTitle?: string;
@@ -163,7 +164,7 @@ export function SchemaObjectGroups({
   expandedObjectGroups: Record<string, boolean>;
   expandedTables: Record<string, boolean>;
   expandedViews: Record<string, boolean>;
-  onToggleObjectGroup: (key: string, defaultExpanded: boolean) => void;
+  onToggleObjectGroup: (kind: ObjectGroupKind, recursive: boolean) => void;
   onToggleTable: (key: string) => void;
   onToggleView: (key: string) => void;
   onOpenTable: (connId: string, tableName: string) => void;
@@ -229,7 +230,7 @@ export function SchemaObjectGroups({
               isExpanded={isExpanded}
               folderColorClass={spec.colorClass}
               title={`${spec.label} (Right-click for actions)`}
-              onToggle={() => onToggleObjectGroup(groupKey, spec.defaultExpanded)}
+              onToggle={(e) => onToggleObjectGroup(spec.kind, e.altKey)}
               onContextMenu={(e) => onObjectGroupContextMenu(e, spec, connId, schema.name)}
               onCreateClick={spec.supportsCreate ? () => handleCreateForGroup(spec) : undefined}
               createTitle={`Create New ${spec.singularLabel}`}

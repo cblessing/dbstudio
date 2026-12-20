@@ -206,7 +206,7 @@ export function ConnectionTreeHeader({
   isExpanded: boolean;
   isActive: boolean;
   isRefreshing?: boolean;
-  onToggleConnection: () => void;
+  onToggleConnection: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onOpenSqlEditor: () => void;
   onConnectConnection?: () => void;
@@ -319,7 +319,7 @@ export function SchemaTreeRow({
   conn: DatabaseConnection;
   schemaName: string;
   isExpanded: boolean;
-  onToggle: () => void;
+  onToggle: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onOpenSqlEditor: () => void;
   onOpenERDiagram: () => void;

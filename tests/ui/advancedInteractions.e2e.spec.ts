@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createEmbeddedConnection } from './helpers';
+import { createEmbeddedConnection, expandConnectionToTables } from './helpers';
 
 test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
   test('submits Add Row, deletes rows via menu and toolbar, tests header menus, Foreign Keys tab, and multi-page pagination', async ({ page }) => {
@@ -34,7 +34,7 @@ test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
     await expect(page.locator('table tbody tr').first().locator('td').nth(1)).toContainText('15');
 
     // 2. Open reviews table -> Stage Add Row + Save -> Copy Row JSON -> Stage Delete Row + Save
-    await page.getByText('CRUD Grid SQLite').first().click();
+    await expandConnectionToTables(page, 'CRUD Grid SQLite');
     await page.getByText('reviews', { exact: true }).first().dblclick();
     const rows = page.locator('table tbody tr');
     await expect(rows.first()).toBeVisible();
@@ -114,7 +114,7 @@ test.describe('Advanced UI Interactions Regression (Remaining ~20%)', () => {
 
     // 2. Edit Columns modal, Truncate Table (+ confirm), and Collapse All
     await createEmbeddedConnection(page, 'SQLite', 'Modal Nav SQLite');
-    await page.getByText('Modal Nav SQLite').first().click();
+    await expandConnectionToTables(page, 'Modal Nav SQLite');
 
     await page.getByRole('button', { name: 'Edit columns in reviews' }).click({ force: true });
     await expect(page.getByRole('heading', { name: /Edit Table Structure: reviews/i })).toBeVisible();

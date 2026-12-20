@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { createEmbeddedConnection } from './helpers';
+import { createEmbeddedConnection, expandConnectionToTables } from './helpers';
 
 test.describe('Hover Visibility, Alignment, Context Menu Dismissal & Grid Interactions', () => {
   test('aligns status dots across embedded and network connections and hides row actions until hover', async ({ page }) => {
@@ -79,8 +79,8 @@ test.describe('Hover Visibility, Alignment, Context Menu Dismissal & Grid Intera
     await page.goto('/');
     await createEmbeddedConnection(page, 'SQLite', 'Hover Tree SQLite');
 
-    // Expand connection
-    await page.getByText('Hover Tree SQLite').first().click();
+    // Expand connection -> main -> Tables
+    await expandConnectionToTables(page, 'Hover Tree SQLite');
     await page.mouse.move(5, 5);
 
     // Schema row hover buttons hidden until hover, then reveal & open ER Diagram
@@ -184,7 +184,7 @@ test.describe('Hover Visibility, Alignment, Context Menu Dismissal & Grid Intera
     await page.goto('/');
     await createEmbeddedConnection(page, 'SQLite', 'Grid Interact SQLite');
 
-    await page.getByText('Grid Interact SQLite').first().click();
+    await expandConnectionToTables(page, 'Grid Interact SQLite');
     await page.getByText('customers', { exact: true }).first().dblclick();
 
     const saveBtn = page.getByRole('button', { name: 'Save Changes' });
@@ -287,6 +287,68 @@ test.describe('Hover Visibility, Alignment, Context Menu Dismissal & Grid Intera
     await page.reload();
     await expect(page.getByText('main', { exact: true })).toHaveCount(0);
     await expect(page.getByText('public', { exact: true })).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('starts never-expanded sections collapsed, preserves child state on normal collapse, resets on Collapse All, and supports Alt+Click recursion', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.goto('/');
+    await createEmbeddedConnection(page, 'SQLite', 'Tree Std SQLite');
+
+    const connLabel = page.getByText('Tree Std SQLite').first();
+    const schemaRow = page.getByText('main', { exact: true }).first();
+    const tablesRow = page.getByText('Tables', { exact: true }).first();
+    const viewsRow = page.getByText('Views', { exact: true }).first();
+    const customersRow = page.getByText('customers', { exact: true }).first();
+    const emailCol = page.getByText('email', { exact: true }).first();
+
+    // 1. Never-expanded connection starts collapsed; expanding one level at a time starts children collapsed
+    await expect(schemaRow).toHaveCount(0);
+    await connLabel.click();
+    await expect(schemaRow).toBeVisible();
+    await expect(tablesRow).toHaveCount(0);
+
+    await schemaRow.click();
+    await expect(tablesRow).toBeVisible();
+    await expect(customersRow).toHaveCount(0);
+
+    await tablesRow.click();
+    await expect(customersRow).toBeVisible();
+
+    // 2. Normal collapse & re-expand of parent connection preserves expanded child state
+    await connLabel.click();
+    await expect(schemaRow).toHaveCount(0);
+    await connLabel.click();
+    await expect(schemaRow).toBeVisible();
+    await expect(tablesRow).toBeVisible();
+    await expect(customersRow).toBeVisible();
+
+    // 3. Collapse All resets all descendant states so re-expanding starts fresh & collapsed
+    await page.getByRole('button', { name: 'Collapse All' }).click();
+    await expect(schemaRow).toHaveCount(0);
+    await connLabel.click();
+    await expect(schemaRow).toBeVisible();
+    await expect(tablesRow).toHaveCount(0);
+    await connLabel.click();
+    await expect(schemaRow).toHaveCount(0);
+
+    // 4. Alt+Click on collapsed connection recursively expands connection -> schema -> groups -> tables/columns
+    await connLabel.click({ modifiers: ['Alt'] });
+    await expect(schemaRow).toBeVisible();
+    await expect(tablesRow).toBeVisible();
+    await expect(viewsRow).toBeVisible();
+    await expect(customersRow).toBeVisible();
+    await expect(emailCol).toBeVisible();
+
+    // Alt+Click again recursively collapses everything so a normal click afterward shows main collapsed
+    await connLabel.click({ modifiers: ['Alt'] });
+    await expect(schemaRow).toHaveCount(0);
+    await connLabel.click();
+    await expect(schemaRow).toBeVisible();
+    await expect(tablesRow).toHaveCount(0);
 
     expect(errors).toEqual([]);
   });
