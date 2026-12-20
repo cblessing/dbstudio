@@ -63,6 +63,12 @@ test.describe('Hover Visibility, Alignment, Context Menu Dismissal & Grid Intera
     const tabsAfter = await page.getByRole('button', { name: /Close /i }).count();
     expect(tabsAfter).toBeGreaterThanOrEqual(tabsBefore);
 
+    // Clicking Disconnect via hover icon then moving mouse away (without clicking elsewhere) hides Connect immediately
+    await sqliteLabel.hover();
+    await page.getByRole('button', { name: 'Disconnect Align SQLite' }).click();
+    await page.mouse.move(5, 5);
+    await expect(page.getByRole('button', { name: 'Connect Align SQLite' }).locator('..')).toHaveCSS('opacity', '0');
+
     expect(errors).toEqual([]);
   });
 

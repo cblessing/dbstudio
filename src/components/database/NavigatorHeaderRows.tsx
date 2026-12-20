@@ -151,6 +151,7 @@ function ConnectionPowerButton({
       <button
         onClick={(e) => {
           e.stopPropagation();
+          e.currentTarget.blur();
           onDisconnect();
         }}
         title="Disconnect"
@@ -166,6 +167,7 @@ function ConnectionPowerButton({
     <button
       onClick={(e) => {
         e.stopPropagation();
+        e.currentTarget.blur();
         onConnect();
       }}
       title="Connect"
@@ -248,7 +250,7 @@ export function ConnectionTreeHeader({
           className={
             isConnecting
               ? 'opacity-100 flex items-center'
-              : 'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 flex items-center'
+              : 'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:overflow-visible has-[:focus-visible]:opacity-100 flex items-center'
           }
         >
           <ConnectionPowerButton
@@ -257,7 +259,7 @@ export function ConnectionTreeHeader({
             onDisconnect={onDisconnectConnection}
           />
         </div>
-        <div className="w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 flex items-center gap-1">
+        <div className="w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 has-[:focus-visible]:w-auto has-[:focus-visible]:overflow-visible has-[:focus-visible]:opacity-100 flex items-center gap-1">
           <button
             onClick={(e) => {
               e.stopPropagation();
