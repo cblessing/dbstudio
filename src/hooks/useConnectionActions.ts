@@ -3,7 +3,10 @@ import { DatabaseConnection } from '../types/database';
 import { ConfirmModalConfig } from '../components/vscode/WorkspaceChrome';
 import { downloadFile } from '../utils/exportData';
 import { deleteLiveConnection, isNetworkDatabaseType } from '../utils/liveBridge';
+import { databaseManager } from '../engine/databaseManager';
 import {
+  connectConnectionProfile,
+  disconnectConnectionProfile,
   exportConnectionProfiles,
   refreshLiveConnectionSchema,
   registerImportedLiveConnections,
@@ -21,6 +24,7 @@ export function useConnectionActions({
   broadcastConnectionsUpdate,
   setConfirmModal,
   onExecuteDdl,
+  onLogMessage,
 }: {
   connections: DatabaseConnection[];
   activeConnectionId: string;
@@ -29,6 +33,7 @@ export function useConnectionActions({
   broadcastConnectionsUpdate: (next: DatabaseConnection[], ddlQuery?: string) => void;
   setConfirmModal: React.Dispatch<React.SetStateAction<ConfirmModalConfig | null>>;
   onExecuteDdl?: (sql: string, options?: { connectionId?: string }) => Promise<unknown>;
+  onLogMessage?: (msg: string) => void;
 }) {
   const [isRefreshingConns, setIsRefreshingConns] = useState(false);
 
@@ -54,6 +59,41 @@ export function useConnectionActions({
       isDestructive: true,
       onConfirm: async () => performDeleteConnection(connId),
     });
+  };
+
+  const handleDisconnectConnection = (connId: string) => {
+    const target = connections.find((c) => c.id === connId);
+    if (!target) return;
+    setConnections((prev) => {
+      const next = prev.map((c) => (c.id === connId ? disconnectConnectionProfile(c) : c));
+      broadcastConnectionsUpdate(next);
+      return next;
+    });
+    const ts = new Date().toLocaleTimeString();
+    onLogMessage?.(`[${ts}] Disconnected from "${target.name}".`);
+  };
+
+  const handleConnectConnection = async (connId: string) => {
+    const conn = connections.find((c) => c.id === connId);
+    if (!conn || conn.status === 'connecting') return;
+    setConnections((prev) =>
+      prev.map((c) => (c.id === connId ? { ...c, status: 'connecting' } : c))
+    );
+    if (!isNetworkDatabaseType(conn.type)) {
+      await databaseManager.init().catch(() => {});
+    }
+    const { connection, error } = await connectConnectionProfile(conn);
+    setConnections((prev) => {
+      const next = prev.map((c) => (c.id === connId ? connection : c));
+      broadcastConnectionsUpdate(next);
+      return next;
+    });
+    const ts = new Date().toLocaleTimeString();
+    onLogMessage?.(
+      error
+        ? `[${ts}] ERROR connecting to "${conn.name}": ${error}`
+        : `[${ts}] Connected to "${conn.name}" (${connection.pingMs ?? 1}ms).`
+    );
   };
 
   const handleRefreshConnection = async (connId: string) => {
@@ -122,6 +162,8 @@ export function useConnectionActions({
 
   return {
     isRefreshingConns,
+    handleConnectConnection,
+    handleDisconnectConnection,
     handleDeleteConnection,
     handleDropObjectClick,
     handleRefreshConnection,

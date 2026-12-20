@@ -9,7 +9,9 @@ import { DATABASE_DRIVERS } from '../engine/sqlEngineCore';
 import {
   introspectLiveSchema,
   isNetworkDatabaseType,
+  isVsCodeWebview,
   saveLiveConnection,
+  testLiveConnection,
 } from './liveBridge';
 
 const NOSQL_TYPES: ReadonlySet<DatabaseType> = new Set<DatabaseType>(['mongodb', 'redis']);
@@ -179,24 +181,73 @@ export async function refreshLiveConnectionSchema(
   };
 }
 
+function toLiveConnectionPayload(conn: DatabaseConnection) {
+  return {
+    id: conn.id,
+    type: conn.type,
+    host: conn.host,
+    port: conn.port,
+    database: conn.database,
+    username: conn.username,
+    ssl: conn.ssl,
+    rejectUnauthorized: conn.rejectUnauthorized !== false,
+    ssh: conn.ssh,
+  };
+}
+
+export function disconnectConnectionProfile(conn: DatabaseConnection): DatabaseConnection {
+  return { ...conn, status: 'disconnected', pingMs: undefined };
+}
+
+function buildConnectedLiveProfile(
+  conn: DatabaseConnection,
+  latencyMs: number,
+  version: string | undefined,
+  liveTables: TableDefinition[] | null
+): DatabaseConnection {
+  const fallbackName = conn.schemas[0]?.name ?? defaultSchemaName(conn.type);
+  return {
+    ...conn,
+    status: 'connected',
+    pingMs: Math.max(1, Math.round(latencyMs)),
+    version: version ?? conn.version,
+    schemas: liveTables
+      ? groupTablesIntoSchemas(liveTables, fallbackName, conn.schemas)
+      : conn.schemas,
+  };
+}
+
+export async function connectConnectionProfile(
+  conn: DatabaseConnection
+): Promise<{ connection: DatabaseConnection; error?: string }> {
+  if (!isNetworkDatabaseType(conn.type)) {
+    return { connection: { ...conn, status: 'connected', pingMs: conn.pingMs ?? 1 } };
+  }
+  if (!isVsCodeWebview()) {
+    return { connection: { ...conn, status: 'connected', pingMs: conn.pingMs ?? 12 } };
+  }
+
+  const payload = toLiveConnectionPayload(conn);
+  const testRes = await testLiveConnection(payload, '');
+  if (!testRes.success) {
+    return {
+      connection: disconnectConnectionProfile(conn),
+      error: testRes.message || 'Failed to connect',
+    };
+  }
+
+  await saveLiveConnection(payload, '').catch(() => {});
+  const liveTables = await introspectLiveSchema(conn.id).catch(() => null);
+  return {
+    connection: buildConnectedLiveProfile(conn, testRes.latencyMs, testRes.version, liveTables),
+  };
+}
+
 export async function registerImportedLiveConnections(
   imported: DatabaseConnection[]
 ): Promise<void> {
   for (const conn of imported) {
     if (!isNetworkDatabaseType(conn.type)) continue;
-    await saveLiveConnection(
-      {
-        id: conn.id,
-        type: conn.type,
-        host: conn.host,
-        port: conn.port,
-        database: conn.database,
-        username: conn.username,
-        ssl: conn.ssl,
-        rejectUnauthorized: conn.rejectUnauthorized !== false,
-        ssh: conn.ssh,
-      },
-      ''
-    ).catch(() => {});
+    await saveLiveConnection(toLiveConnectionPayload(conn), '').catch(() => {});
   }
 }

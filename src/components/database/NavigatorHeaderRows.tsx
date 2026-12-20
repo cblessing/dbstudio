@@ -13,6 +13,9 @@ import {
   Upload,
   RefreshCw,
   Plus,
+  Plug,
+  Unplug,
+  Loader2,
 } from 'lucide-react';
 
 export function NavigatorHeader({
@@ -78,6 +81,69 @@ export function NavigatorHeader({
   );
 }
 
+function ConnectionPowerButton({
+  conn,
+  onConnect,
+  onDisconnect,
+}: {
+  conn: DatabaseConnection;
+  onConnect?: () => void;
+  onDisconnect?: () => void;
+}) {
+  if (conn.status === 'connecting') {
+    return (
+      <button
+        disabled
+        title="Connecting..."
+        aria-label={`Connecting ${conn.name}`}
+        className="p-0.5 rounded text-amber-400 opacity-100 cursor-wait"
+      >
+        <Loader2 className="w-3 h-3 animate-spin" />
+      </button>
+    );
+  }
+  if (conn.status === 'connected') {
+    if (!onDisconnect) return null;
+    return (
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onDisconnect();
+        }}
+        title="Disconnect"
+        aria-label={`Disconnect ${conn.name}`}
+        className="p-0.5 hover:bg-[#454545] rounded text-amber-300"
+      >
+        <Unplug className="w-3 h-3" />
+      </button>
+    );
+  }
+  if (!onConnect) return null;
+  return (
+    <button
+      onClick={(e) => {
+        e.stopPropagation();
+        onConnect();
+      }}
+      title="Connect"
+      aria-label={`Connect ${conn.name}`}
+      className="p-0.5 hover:bg-[#454545] rounded text-emerald-400"
+    >
+      <Plug className="w-3 h-3" />
+    </button>
+  );
+}
+
+function getConnectionDotProps(conn: DatabaseConnection): { className: string; title: string } {
+  if (conn.status === 'connected') {
+    return { className: 'bg-emerald-400', title: `Connected (${conn.pingMs ?? 1}ms)` };
+  }
+  if (conn.status === 'connecting') {
+    return { className: 'bg-amber-400 animate-pulse', title: 'Connecting...' };
+  }
+  return { className: 'bg-zinc-500', title: 'Disconnected' };
+}
+
 export function ConnectionTreeHeader({
   conn,
   isExpanded,
@@ -86,6 +152,8 @@ export function ConnectionTreeHeader({
   onToggleConnection,
   onContextMenu,
   onOpenSqlEditor,
+  onConnectConnection,
+  onDisconnectConnection,
   onRefreshConnection,
   onDeleteConnection,
 }: {
@@ -96,10 +164,14 @@ export function ConnectionTreeHeader({
   onToggleConnection: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onOpenSqlEditor: () => void;
+  onConnectConnection?: () => void;
+  onDisconnectConnection?: () => void;
   onRefreshConnection?: () => void;
   onDeleteConnection: () => void;
 }) {
   const consoleLabel = getConsoleActionLabel(conn.type);
+  const dot = getConnectionDotProps(conn);
+  const isConnected = conn.status === 'connected';
 
   return (
     <div
@@ -125,50 +197,64 @@ export function ConnectionTreeHeader({
           {conn.name}
         </span>
         <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-            conn.status === 'connected' ? 'bg-emerald-400' : 'bg-zinc-500'
-          }`}
-          title={conn.status === 'connected' ? `Connected (${conn.pingMs ?? 1}ms)` : 'Disconnected'}
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot.className}`}
+          title={dot.title}
         />
       </div>
 
-      <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1 ml-1">
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenSqlEditor();
-          }}
-          title={consoleLabel}
-          aria-label={`Open ${consoleLabel} for ${conn.name}`}
-          className="p-0.5 hover:bg-[#454545] rounded text-amber-300"
-        >
-          <Code2 className="w-3 h-3" />
-        </button>
-        {onRefreshConnection && (
+      <div className="flex items-center gap-1 ml-1">
+        {!isConnected && (
+          <ConnectionPowerButton
+            conn={conn}
+            onConnect={onConnectConnection}
+            onDisconnect={onDisconnectConnection}
+          />
+        )}
+        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1">
+          {isConnected && (
+            <ConnectionPowerButton
+              conn={conn}
+              onConnect={onConnectConnection}
+              onDisconnect={onDisconnectConnection}
+            />
+          )}
           <button
             onClick={(e) => {
               e.stopPropagation();
-              onRefreshConnection();
+              onOpenSqlEditor();
             }}
-            disabled={isRefreshing}
-            title="Refresh Schema"
-            aria-label={`Refresh Schema for ${conn.name}`}
-            className="p-0.5 hover:bg-[#454545] disabled:opacity-50 rounded text-sky-400"
+            title={consoleLabel}
+            aria-label={`Open ${consoleLabel} for ${conn.name}`}
+            className="p-0.5 hover:bg-[#454545] rounded text-amber-300"
           >
-            <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+            <Code2 className="w-3 h-3" />
           </button>
-        )}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDeleteConnection();
-          }}
-          title="Remove Connection"
-          aria-label={`Remove Connection ${conn.name}`}
-          className="p-0.5 hover:bg-rose-900/60 rounded text-rose-400"
-        >
-          <Trash2 className="w-3 h-3" />
-        </button>
+          {onRefreshConnection && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onRefreshConnection();
+              }}
+              disabled={isRefreshing}
+              title="Refresh Schema"
+              aria-label={`Refresh Schema for ${conn.name}`}
+              className="p-0.5 hover:bg-[#454545] disabled:opacity-50 rounded text-sky-400"
+            >
+              <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+            </button>
+          )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onDeleteConnection();
+            }}
+            title="Remove Connection"
+            aria-label={`Remove Connection ${conn.name}`}
+            className="p-0.5 hover:bg-rose-900/60 rounded text-rose-400"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
       </div>
     </div>
   );

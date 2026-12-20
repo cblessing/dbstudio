@@ -90,6 +90,26 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     });
     await expect(page.getByText('Imported SQLite Profile').first()).toBeVisible();
 
+    // Imported profile starts disconnected and exposes a visible Connect icon immediately
+    const connectImportedBtn = page.getByRole('button', { name: 'Connect Imported SQLite Profile' });
+    await expect(connectImportedBtn).toBeVisible();
+    await connectImportedBtn.click();
+
+    // Disconnect via right-click context menu
+    await page.getByText('Imported SQLite Profile').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
+    await expect(connectImportedBtn).toBeVisible();
+
+    // Reconnect via right-click context menu
+    await page.getByText('Imported SQLite Profile').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Connect', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Disconnect Imported SQLite Profile' })).toBeAttached();
+
+    // Disconnect via root hover icon button
+    await page.getByText('Imported SQLite Profile').first().hover();
+    await page.getByRole('button', { name: 'Disconnect Imported SQLite Profile' }).click();
+    await expect(connectImportedBtn).toBeVisible();
+
     expect(errors).toEqual([]);
   });
 });

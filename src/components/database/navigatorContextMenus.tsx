@@ -34,6 +34,8 @@ import {
   Copy,
   Settings,
   Download,
+  Plug,
+  Unplug,
 } from 'lucide-react';
 
 export interface NavigatorMenuCallbacks {
@@ -392,18 +394,43 @@ export function buildSchemaContextMenuItems(
   return items;
 }
 
+interface ConnectionMenuCallbacks {
+  onConnectConnection?: (connectionId: string) => void;
+  onDisconnectConnection?: (connectionId: string) => void;
+  onEditConnection: (conn: DatabaseConnection) => void;
+  onRefreshConnection?: (connectionId: string) => void;
+  onOpenSqlEditor: (connectionId: string) => void;
+  onExportSqlite?: () => void;
+  onDeleteConnection: (connectionId: string) => void;
+}
+
+function buildConnectionPowerMenuItems(
+  conn: DatabaseConnection,
+  callbacks: ConnectionMenuCallbacks
+): ContextMenuItem[] {
+  if (conn.status === 'connected' && callbacks.onDisconnectConnection) {
+    return [
+      { id: 'disconnect_connection', label: 'Disconnect', icon: <Unplug className="w-3.5 h-3.5 text-amber-400" />, action: () => callbacks.onDisconnectConnection?.(conn.id) },
+      { id: 'div_conn_power', isDivider: true, label: '' },
+    ];
+  }
+  if (conn.status !== 'connected' && callbacks.onConnectConnection) {
+    const isConnecting = conn.status === 'connecting';
+    return [
+      { id: 'connect_connection', label: isConnecting ? 'Connecting...' : 'Connect', icon: <Plug className="w-3.5 h-3.5 text-emerald-400" />, disabled: isConnecting, action: () => callbacks.onConnectConnection?.(conn.id) },
+      { id: 'div_conn_power', isDivider: true, label: '' },
+    ];
+  }
+  return [];
+}
+
 export function buildConnectionContextMenuItems(
   conn: DatabaseConnection,
   canDelete: boolean,
-  callbacks: {
-    onEditConnection: (conn: DatabaseConnection) => void;
-    onRefreshConnection?: (connectionId: string) => void;
-    onOpenSqlEditor: (connectionId: string) => void;
-    onExportSqlite?: () => void;
-    onDeleteConnection: (connectionId: string) => void;
-  }
+  callbacks: ConnectionMenuCallbacks
 ): ContextMenuItem[] {
   const items: ContextMenuItem[] = [
+    ...buildConnectionPowerMenuItems(conn, callbacks),
     {
       id: 'edit_connection',
       label: 'Edit Connection Settings...',

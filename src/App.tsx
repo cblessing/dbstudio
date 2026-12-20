@@ -313,6 +313,8 @@ export default function App() {
 
   const {
     isRefreshingConns,
+    handleConnectConnection,
+    handleDisconnectConnection,
     handleDeleteConnection,
     handleDropObjectClick,
     handleRefreshConnection,
@@ -327,6 +329,7 @@ export default function App() {
     broadcastConnectionsUpdate,
     setConfirmModal,
     onExecuteDdl: handleExecuteQuery,
+    onLogMessage: (msg) => setExecutionLogs((prev) => [msg, ...prev.slice(0, 40)]),
   });
 
   const commands = buildWorkspaceCommands({
@@ -381,6 +384,8 @@ export default function App() {
       onOpenERDiagram={openERDiagramTab}
       onOpenNewConnectionModal={() => setConnectionModal({ open: true, editing: null })}
       onEditConnection={(conn) => setConnectionModal({ open: true, editing: conn })}
+      onConnectConnection={handleConnectConnection}
+      onDisconnectConnection={handleDisconnectConnection}
       onRefreshConnection={handleRefreshConnection}
       onRefreshAllConnections={handleRefreshAllConnections}
       onImportConnections={handleImportConnections}

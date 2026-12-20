@@ -35,6 +35,8 @@ interface DatabaseNavigatorProps extends NavigatorMenuCallbacks {
   onSelectConnection: (id: string) => void;
   onOpenNewConnectionModal: () => void;
   onEditConnection: (conn: DatabaseConnection) => void;
+  onConnectConnection?: (id: string) => void | Promise<void>;
+  onDisconnectConnection?: (id: string) => void;
   onRefreshConnection?: (id: string) => void;
   onRefreshAllConnections?: () => void;
   onImportConnections?: (imported: DatabaseConnection[]) => void;
@@ -53,6 +55,8 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
   onOpenERDiagram,
   onOpenNewConnectionModal,
   onEditConnection,
+  onConnectConnection,
+  onDisconnectConnection,
   onRefreshConnection,
   onRefreshAllConnections,
   onImportConnections,
@@ -189,10 +193,25 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
     }
   };
 
+  const handleConnectSingle = async (connId: string) => {
+    if (!onConnectConnection) return;
+    setExpandedConnections((prev) => ({ ...prev, [connId]: true }));
+    onSelectConnection(connId);
+    await onConnectConnection(connId);
+  };
+
+  const handleDisconnectSingle = (connId: string) => {
+    if (!onDisconnectConnection) return;
+    setExpandedConnections((prev) => ({ ...prev, [connId]: false }));
+    onDisconnectConnection(connId);
+  };
+
   const handleConnectionContextMenu = (e: React.MouseEvent, conn: DatabaseConnection) =>
     openContextMenu(
       e,
       buildConnectionContextMenuItems(conn, true, {
+        onConnectConnection: onConnectConnection ? handleConnectSingle : undefined,
+        onDisconnectConnection: onDisconnectConnection ? handleDisconnectSingle : undefined,
         onEditConnection,
         onRefreshConnection,
         onOpenSqlEditor,
@@ -279,6 +298,12 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                   onToggleConnection={() => toggleConnection(conn.id)}
                   onContextMenu={(e) => handleConnectionContextMenu(e, conn)}
                   onOpenSqlEditor={() => onOpenSqlEditor(conn.id)}
+                  onConnectConnection={
+                    onConnectConnection ? () => handleConnectSingle(conn.id) : undefined
+                  }
+                  onDisconnectConnection={
+                    onDisconnectConnection ? () => handleDisconnectSingle(conn.id) : undefined
+                  }
                   onRefreshConnection={
                     onRefreshConnection && isNetworkDatabaseType(conn.type)
                       ? () => handleRefreshSingle(conn.id)

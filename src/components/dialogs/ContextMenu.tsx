@@ -7,6 +7,7 @@ export interface ContextMenuItem {
   shortcut?: string;
   isDestructive?: boolean;
   isDivider?: boolean;
+  disabled?: boolean;
   action?: () => void;
 }
 
@@ -76,11 +77,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, items, onClose }
         return (
           <button
             key={item.id}
+            disabled={item.disabled}
             onClick={() => {
+              if (item.disabled) return;
               if (item.action) item.action();
               onClose();
             }}
-            className={`w-full flex items-center justify-between px-3 py-1.5 transition-colors text-left ${
+            className={`w-full flex items-center justify-between px-3 py-1.5 transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed ${
               item.isDestructive
                 ? 'hover:bg-rose-900/60 text-rose-300 hover:text-white'
                 : 'hover:bg-[#007acc] text-[#cccccc] hover:text-white'

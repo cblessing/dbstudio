@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  connectConnectionProfile,
+  disconnectConnectionProfile,
   exportConnectionProfiles,
   parseImportedConnectionProfiles,
   supportsErDiagram,
@@ -140,4 +142,94 @@ test('exportConnectionProfiles preserves SSH bastion metadata without secrets', 
     authMethod: 'agent',
     privateKeyPath: undefined,
   });
+});
+
+test('disconnectConnectionProfile and connectConnectionProfile handle embedded, standalone, and live webview connections', async () => {
+  const sqliteConn: DatabaseConnection = {
+    id: 'c_sqlite',
+    name: 'Local SQLite',
+    type: 'sqlite',
+    host: 'localhost',
+    port: 0,
+    database: 'main',
+    username: '',
+    ssl: false,
+    colorBadge: '#007acc',
+    status: 'connected',
+    pingMs: 3,
+    schemas: [{ name: 'main', tables: [], views: [], procedures: [] }],
+  };
+
+  const disconnected = disconnectConnectionProfile(sqliteConn);
+  assert.equal(disconnected.status, 'disconnected');
+  assert.equal(disconnected.pingMs, undefined);
+
+  const reconnectedSqlite = await connectConnectionProfile(disconnected);
+  assert.equal(reconnectedSqlite.error, undefined);
+  assert.equal(reconnectedSqlite.connection.status, 'connected');
+  assert.equal(reconnectedSqlite.connection.pingMs, 1);
+
+  const pgConn: DatabaseConnection = {
+    ...sqliteConn,
+    id: 'c_pg',
+    name: 'Local PG',
+    type: 'postgres',
+    port: 5432,
+    status: 'disconnected',
+    pingMs: undefined,
+    schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+  };
+
+  // Standalone (no VS Code webview API) connects locally without RPC
+  const standalonePg = await connectConnectionProfile(pgConn);
+  assert.equal(standalonePg.error, undefined);
+  assert.equal(standalonePg.connection.status, 'connected');
+  assert.equal(standalonePg.connection.pingMs, 12);
+
+  // Mock VS Code webview bridge to test live RPC success and failure paths
+  const listeners: Array<(e: any) => void> = [];
+  const origWindow = (globalThis as any).window;
+  const origApi = (globalThis as any).__vscodeApi;
+  let nextTestResponse: any = { success: true, latencyMs: 14.6, version: 'PostgreSQL 16.1', message: 'ok' };
+  const mockOrigin = 'vscode-webview://test-host';
+
+  (globalThis as any).window = {
+    location: { origin: mockOrigin },
+    addEventListener: (_type: string, cb: (e: any) => void) => listeners.push(cb),
+  };
+  const emitRpc = (requestId: string, ok: boolean, data: any) => {
+    queueMicrotask(() => {
+      for (const cb of listeners) {
+        cb({ origin: mockOrigin, data: { command: 'rpcResponse', requestId, ok, data } });
+      }
+    });
+  };
+  (globalThis as any).__vscodeApi = {
+    postMessage: (msg: any) => {
+      if (msg.command === 'testLiveConnection') emitRpc(msg.requestId, true, nextTestResponse);
+      else if (msg.command === 'saveLiveConnection') emitRpc(msg.requestId, true, msg.config);
+      else if (msg.command === 'introspectLiveSchema') {
+        emitRpc(msg.requestId, true, [
+          { name: 'users', schema: 'public', rowCount: 0, columns: [] },
+        ]);
+      }
+    },
+  };
+
+  try {
+    const liveOk = await connectConnectionProfile(pgConn);
+    assert.equal(liveOk.error, undefined);
+    assert.equal(liveOk.connection.status, 'connected');
+    assert.equal(liveOk.connection.pingMs, 15);
+    assert.equal(liveOk.connection.version, 'PostgreSQL 16.1');
+    assert.equal(liveOk.connection.schemas[0].tables[0].name, 'users');
+
+    nextTestResponse = { success: false, latencyMs: 0, message: 'Connection refused' };
+    const liveFail = await connectConnectionProfile(pgConn);
+    assert.equal(liveFail.connection.status, 'disconnected');
+    assert.equal(liveFail.error, 'Connection refused');
+  } finally {
+    (globalThis as any).window = origWindow;
+    (globalThis as any).__vscodeApi = origApi;
+  }
 });
