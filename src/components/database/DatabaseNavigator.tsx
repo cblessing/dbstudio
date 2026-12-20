@@ -27,6 +27,12 @@ import {
 } from './NavigatorHeaderRows';
 import { parseImportedConnectionProfiles } from '../../utils/connectionProfiles';
 import { isNetworkDatabaseType } from '../../utils/liveBridge';
+import {
+  NavigatorExpandedState,
+  createEmptyNavigatorState,
+  loadInitialNavigatorState,
+  saveNavigatorState,
+} from '../../utils/navigatorState';
 import { Database, Search } from 'lucide-react';
 
 interface DatabaseNavigatorProps extends NavigatorMenuCallbacks {
@@ -72,13 +78,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
   onExportDatabase,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [expandedConnections, setExpandedConnections] = useState<Record<string, boolean>>({
-    [activeConnectionId]: true,
-  });
-  const [expandedSchemas, setExpandedSchemas] = useState<Record<string, boolean>>({});
-  const [expandedObjectGroups, setExpandedObjectGroups] = useState<Record<string, boolean>>({});
-  const [expandedTables, setExpandedTables] = useState<Record<string, boolean>>({});
-  const [expandedViews, setExpandedViews] = useState<Record<string, boolean>>({});
+  const [navState, setNavState] = useState<NavigatorExpandedState>(() => loadInitialNavigatorState());
   const [showOracleMaintained, setShowOracleMaintained] = useState(false);
   const [refreshingConnId, setRefreshingConnId] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<{
@@ -106,24 +106,38 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
     onRefreshConnection,
   };
 
+  const updateNavState = (updater: (prev: NavigatorExpandedState) => NavigatorExpandedState) => {
+    setNavState((prev) => {
+      const next = updater(prev);
+      saveNavigatorState(next);
+      return next;
+    });
+  };
+
   const toggleConnection = (id: string) => {
-    setExpandedConnections((prev) => ({ ...prev, [id]: !prev[id] }));
+    updateNavState((prev) => ({
+      ...prev,
+      connections: { ...prev.connections, [id]: !prev.connections[id] },
+    }));
     onSelectConnection(id);
   };
 
   const toggleSchema = (key: string) =>
-    setExpandedSchemas((prev) => ({ ...prev, [key]: !(prev[key] ?? true) }));
+    updateNavState((prev) => ({
+      ...prev,
+      schemas: { ...prev.schemas, [key]: !(prev.schemas[key] ?? true) },
+    }));
 
   const toggleObjectGroup = (groupKey: string, defaultExpanded = false) =>
-    setExpandedObjectGroups((prev) => ({ ...prev, [groupKey]: !(prev[groupKey] ?? defaultExpanded) }));
+    updateNavState((prev) => ({
+      ...prev,
+      objectGroups: {
+        ...prev.objectGroups,
+        [groupKey]: !(prev.objectGroups[groupKey] ?? defaultExpanded),
+      },
+    }));
 
-  const handleCollapseAll = () => {
-    setExpandedConnections({});
-    setExpandedSchemas({});
-    setExpandedObjectGroups({});
-    setExpandedTables({});
-    setExpandedViews({});
-  };
+  const handleCollapseAll = () => updateNavState(() => createEmptyNavigatorState());
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -312,7 +326,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
           </div>
         ) : (
           connections.map((conn) => {
-            const isConnExpanded = Boolean(expandedConnections[conn.id]);
+            const isConnExpanded = Boolean(navState.connections[conn.id]);
             const isActive = conn.id === activeConnectionId;
 
             return (
@@ -343,7 +357,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                   <div className="pl-3.5">
                     {conn.schemas.map((schema) => {
                       const schemaKey = `${conn.id}_${schema.name}`;
-                      const isSchemaExpanded = expandedSchemas[schemaKey] ?? true;
+                      const isSchemaExpanded = navState.schemas[schemaKey] ?? true;
 
                       return (
                         <div key={schema.name} className="mt-0.5">
@@ -366,12 +380,22 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                               searchTerm={searchTerm}
                               showSystemTables={conn.type === 'oracle' ? showOracleMaintained : true}
                               isRefreshing={refreshingConnId === conn.id}
-                              expandedObjectGroups={expandedObjectGroups}
-                              expandedTables={expandedTables}
-                              expandedViews={expandedViews}
+                              expandedObjectGroups={navState.objectGroups}
+                              expandedTables={navState.tables}
+                              expandedViews={navState.views}
                               onToggleObjectGroup={toggleObjectGroup}
-                              onToggleTable={(k) => setExpandedTables((p) => ({ ...p, [k]: !p[k] }))}
-                              onToggleView={(k) => setExpandedViews((p) => ({ ...p, [k]: !p[k] }))}
+                              onToggleTable={(k) =>
+                                updateNavState((p) => ({
+                                  ...p,
+                                  tables: { ...p.tables, [k]: !p.tables[k] },
+                                }))
+                              }
+                              onToggleView={(k) =>
+                                updateNavState((p) => ({
+                                  ...p,
+                                  views: { ...p.views, [k]: !p.views[k] },
+                                }))
+                              }
                               onOpenTable={onOpenTable}
                               onOpenSqlEditor={onOpenSqlEditor}
                               onEditColumns={onEditColumns}

@@ -229,4 +229,65 @@ test.describe('Hover Visibility, Alignment, Context Menu Dismissal & Grid Intera
 
     expect(errors).toEqual([]);
   });
+
+  test('persists expanded/collapsed connection state across reloads without auto-expanding first connection', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.addInitScript(() => {
+      (window as unknown as Record<string, unknown>).__VSCODE_INITIAL_CONNECTIONS__ = [
+        {
+          id: 'persist_c1',
+          name: 'First SQLite',
+          type: 'sqlite',
+          host: 'localhost',
+          port: 0,
+          database: 'main',
+          username: '',
+          ssl: false,
+          colorBadge: '#007acc',
+          status: 'connected',
+          schemas: [{ name: 'main', tables: [], views: [], procedures: [] }],
+        },
+        {
+          id: 'persist_c2',
+          name: 'Second PG',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 5432,
+          database: 'dbstudio',
+          username: 'postgres',
+          ssl: false,
+          colorBadge: '#336791',
+          status: 'connected',
+          schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+        },
+      ];
+    });
+
+    await page.goto('/');
+
+    // Neither connection auto-expands on clean load
+    await expect(page.getByText('main', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('public', { exact: true })).toHaveCount(0);
+
+    // Expand only the second connection, then reload
+    await page.getByText('Second PG').first().click();
+    await expect(page.getByText('public', { exact: true })).toBeVisible();
+    await expect(page.getByText('main', { exact: true })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText('public', { exact: true })).toBeVisible();
+    await expect(page.getByText('main', { exact: true })).toHaveCount(0);
+
+    // Collapse the second connection, then reload -> stays collapsed
+    await page.getByText('Second PG').first().click();
+    await expect(page.getByText('public', { exact: true })).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByText('main', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('public', { exact: true })).toHaveCount(0);
+
+    expect(errors).toEqual([]);
+  });
 });

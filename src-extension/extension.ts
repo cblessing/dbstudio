@@ -12,6 +12,7 @@ export { LiveConnectionService };
 
 const CONNECTIONS_STORAGE_KEY = 'dbstudio.connections';
 const DDL_HISTORY_STORAGE_KEY = 'dbstudio.ddlHistory';
+const NAVIGATOR_STATE_STORAGE_KEY = 'dbstudio.navigatorState';
 const MAX_DDL_HISTORY = 500;
 
 interface EditorTabConfig {
@@ -34,6 +35,7 @@ interface DdlHistoryRecord {
 class ExtensionStateStore {
   public connections: any[] | undefined = undefined;
   public ddlHistory: Array<string | DdlHistoryRecord> = [];
+  public navigatorState: Record<string, unknown> | undefined = undefined;
   public queryCounter = 0;
   private globalState: vscode.Memento | undefined = undefined;
   private webviews = new Set<vscode.Webview>();
@@ -47,6 +49,13 @@ class ExtensionStateStore {
     this.ddlHistory = Array.isArray(savedHistory)
       ? savedHistory.slice(-MAX_DDL_HISTORY)
       : [];
+    const savedNav = globalState?.get<Record<string, unknown>>(NAVIGATOR_STATE_STORAGE_KEY);
+    this.navigatorState = savedNav && typeof savedNav === 'object' ? savedNav : undefined;
+  }
+
+  public saveNavigatorState(state: Record<string, unknown>) {
+    this.navigatorState = state;
+    void this.globalState?.update(NAVIGATOR_STATE_STORAGE_KEY, state);
   }
 
   public registerWebview(webview: vscode.Webview, disposables?: vscode.Disposable[]) {
@@ -346,44 +355,33 @@ function parseEditorConfig(message: Record<string, any>): EditorTabConfig {
   };
 }
 
-function handleStateUpdateMessage(
-  webview: vscode.Webview,
-  message: Record<string, any>
-): void {
+function handleStateUpdateMessage(webview: vscode.Webview, message: Record<string, any>): void {
   const conns = Array.isArray(message.connections) ? message.connections : undefined;
   const ddl = typeof message.ddlQuery === 'string' ? message.ddlQuery : undefined;
   const connId = typeof message.connectionId === 'string' ? message.connectionId : undefined;
   stateStore.broadcastState(webview, conns, ddl, connId);
 }
 
-async function dispatchWebviewMessage(
-  message: Record<string, any>,
-  webview: vscode.Webview,
-  extensionUri: vscode.Uri
-): Promise<void> {
-  switch (message.command) {
-    case 'alert':
-      if (typeof message.text === 'string') vscode.window.showInformationMessage(message.text);
-      return;
-    case 'error':
-      if (typeof message.text === 'string') vscode.window.showErrorMessage(message.text);
-      return;
-    case 'openFullView':
-      vscode.commands.executeCommand('database-studio.open');
-      return;
-    case 'openEditor':
-      openEditorTab(extensionUri, parseEditorConfig(message));
-      return;
-    case 'stateUpdate':
-      handleStateUpdateMessage(webview, message);
-      return;
-    case 'saveFile':
-      await handleSaveFileMessage(message);
-      return;
-    case 'openSqlFile':
-      await handleOpenSqlFileMessage(webview);
-      return;
-  }
+type WebviewMsgHandler = (msg: Record<string, any>, wv: vscode.Webview, extUri: vscode.Uri) => void | Promise<void>;
+
+const WEBVIEW_MESSAGE_HANDLERS: Record<string, WebviewMsgHandler> = {
+  alert: (msg) => { if (typeof msg.text === 'string') vscode.window.showInformationMessage(msg.text); },
+  error: (msg) => { if (typeof msg.text === 'string') vscode.window.showErrorMessage(msg.text); },
+  openFullView: () => { vscode.commands.executeCommand('database-studio.open'); },
+  openEditor: (msg, _wv, extUri) => openEditorTab(extUri, parseEditorConfig(msg)),
+  stateUpdate: (msg, wv) => handleStateUpdateMessage(wv, msg),
+  saveNavigatorState: (msg) => {
+    if (msg.navigatorState && typeof msg.navigatorState === 'object') {
+      stateStore.saveNavigatorState(msg.navigatorState as Record<string, unknown>);
+    }
+  },
+  saveFile: (msg) => handleSaveFileMessage(msg),
+  openSqlFile: (_msg, wv) => handleOpenSqlFileMessage(wv),
+};
+
+async function dispatchWebviewMessage(message: Record<string, any>, wv: vscode.Webview, extUri: vscode.Uri): Promise<void> {
+  const handler = WEBVIEW_MESSAGE_HANDLERS[String(message.command ?? '')];
+  if (handler) await handler(message, wv, extUri);
 }
 
 function registerWebviewMessageHandler(
@@ -442,6 +440,11 @@ function buildBootstrapScriptContent(
   if (stateStore.ddlHistory.length > 0) {
     lines.push(
       `window.__VSCODE_DDL_HISTORY__ = ${serializeForInlineScript(stateStore.ddlHistory)};`
+    );
+  }
+  if (stateStore.navigatorState) {
+    lines.push(
+      `window.__VSCODE_NAVIGATOR_STATE__ = ${serializeForInlineScript(stateStore.navigatorState)};`
     );
   }
   return lines.join('\n      ');

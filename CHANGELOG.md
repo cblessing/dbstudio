@@ -13,6 +13,7 @@ All notable changes to **Database Studio** will be documented in this file.
   - Added a status bar connection picker (`database-studio.selectSqlConnection`) persisted in `globalState` that prioritizes recommended connections for the detected dialect and updates immediately when files open, edit, or switch tabs.
   - Reuses a side-by-side results panel (`ViewColumn.Beside`) when running or explaining statements from database script files.
   - Added context-aware **Connect / Disconnect** hover icon buttons on root connection rows (with a visible spinner while connecting) and corresponding **Connect** / **Disconnect** actions in the connection right-click context menu, with inline error banners (including an **Edit Settings** action) and VS Code error notifications when a connection attempt fails.
+  - Persists Database Navigator expanded/collapsed tree state across VS Code window reloads (`globalState`) and standalone browser reloads (`localStorage`), removing the forced auto-expansion of the first connection on reload.
 
 ### Fixed
 - **SQL Server (`mssql`) Loading in Packaged VSIX**: Replaced the externalized `@azure/identity` require inside `tedious` with a lightweight build-time stub so SQL Server connections work without `node_modules/` in installed VSIX packages.

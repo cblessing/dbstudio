@@ -832,3 +832,94 @@ test('compiled out/extension.js loads all 8 live drivers and ssh2 cleanly withou
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('extension persists saveNavigatorState in globalState and injects it into webview HTML on reload', async () => {
+  const path = await import('node:path');
+  const mod = await import('node:module');
+  const require = mod.createRequire(import.meta.url);
+  const CjsModule = mod.default as any;
+
+  const storage = new Map<string, unknown>();
+  let messageHandler: ((msg: unknown) => Promise<void>) | null = null;
+  let openCmdCb: (() => void) | null = null;
+  const htmls: string[] = [];
+
+  const vscodeMock = {
+    ViewColumn: { One: 1, Beside: -2 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    Uri: { joinPath: (base: { fsPath: string }, ...segs: string[]) => ({ fsPath: path.join(base.fsPath, ...segs), toString: () => `file://${path.join(base.fsPath, ...segs)}` }) },
+    commands: {
+      registerCommand: (id: string, cb: () => void) => {
+        if (id === 'database-studio.open') openCmdCb = cb;
+        return { dispose: () => {} };
+      },
+    },
+    window: {
+      activeTextEditor: undefined,
+      registerWebviewViewProvider: () => ({ dispose: () => {} }),
+      createWebviewPanel: () => {
+        const panel = {
+          webview: {
+            _html: '',
+            get html() { return this._html; },
+            set html(v: string) { this._html = v; htmls.push(v); },
+            cspSource: 'https://file+.vscode-resource.vscode-cdn.net',
+            asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+            onDidReceiveMessage: (cb: (msg: unknown) => Promise<void>) => {
+              messageHandler = cb;
+              return { dispose: () => {} };
+            },
+            postMessage: () => {},
+          },
+          onDidDispose: () => ({ dispose: () => {} }),
+          reveal: () => {},
+          dispose: () => {},
+        };
+        return panel;
+      },
+    },
+    workspace: { fs: {} },
+  };
+
+  const origLoad = CjsModule._load;
+  CjsModule._load = function (request: string, parent: any, isMain: boolean) {
+    if (request === 'vscode') return vscodeMock;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    const extPath = path.resolve(process.cwd(), 'out/extension.js');
+    const globalState = {
+      get: (k: string) => storage.get(k),
+      update: async (k: string, v: unknown) => { storage.set(k, v); },
+    };
+    delete require.cache[extPath];
+    const ext1 = require(extPath);
+    ext1.activate({ extensionUri: { fsPath: process.cwd() }, globalState, subscriptions: [] });
+    (openCmdCb as unknown as () => void)();
+
+    const savedState = {
+      connections: { c_pg: true, c_sqlite: false },
+      schemas: { 'c_pg_public': true },
+      objectGroups: {},
+      tables: { 'c_pg_public_users': true },
+      views: {},
+    };
+    await (messageHandler as unknown as (msg: unknown) => Promise<void>)({
+      command: 'saveNavigatorState',
+      navigatorState: savedState,
+    });
+    assert.deepEqual(storage.get('dbstudio.navigatorState'), savedState);
+
+    // Simulate window reload -> freshly activated extension injects persisted navigator state
+    delete require.cache[extPath];
+    const ext2 = require(extPath);
+    ext2.activate({ extensionUri: { fsPath: process.cwd() }, globalState, subscriptions: [] });
+    (openCmdCb as unknown as () => void)();
+    assert.match(htmls[1], /window\.__VSCODE_NAVIGATOR_STATE__\s*=/);
+    assert.ok(htmls[1].includes('"c_pg":true'));
+    assert.ok(htmls[1].includes('"c_sqlite":false'));
+  } finally {
+    CjsModule._load = origLoad;
+  }
+});
