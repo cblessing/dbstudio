@@ -175,14 +175,16 @@ export function ConnectionTreeHeader({
 
   return (
     <div
-      className={`group flex items-center justify-between px-2 py-1.5 cursor-pointer rounded-sm hover:bg-[#2a2d2e] ${
+      className={`group flex items-center justify-between px-2 py-1.5 rounded-sm hover:bg-[#2a2d2e] ${
         isActive ? 'bg-[#37373d] text-white font-medium' : 'text-[#cccccc]'
       }`}
-      onClick={onToggleConnection}
       onContextMenu={onContextMenu}
       title="Right-click for connection actions"
     >
-      <div className="flex items-center gap-1.5 flex-1 min-w-0">
+      <div
+        className="flex items-center gap-1.5 flex-1 min-w-0 cursor-pointer"
+        onClick={onToggleConnection}
+      >
         <span className="text-[#858585] group-hover:text-white">
           {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
         </span>
@@ -196,28 +198,28 @@ export function ConnectionTreeHeader({
         <span className="truncate flex-1" title={conn.name}>
           {conn.name}
         </span>
+      </div>
+
+      <div className="flex items-center gap-1 ml-1 shrink-0">
         <span
           className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot.className}`}
           title={dot.title}
+          aria-label={`${conn.name} status: ${dot.title}`}
         />
-      </div>
-
-      <div className="flex items-center gap-1 ml-1">
-        {!isConnected && (
+        <div
+          className={
+            isConnected
+              ? 'opacity-0 group-hover:opacity-100 flex items-center'
+              : 'opacity-100 flex items-center'
+          }
+        >
           <ConnectionPowerButton
             conn={conn}
             onConnect={onConnectConnection}
             onDisconnect={onDisconnectConnection}
           />
-        )}
+        </div>
         <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1">
-          {isConnected && (
-            <ConnectionPowerButton
-              conn={conn}
-              onConnect={onConnectConnection}
-              onDisconnect={onDisconnectConnection}
-            />
-          )}
           <button
             onClick={(e) => {
               e.stopPropagation();

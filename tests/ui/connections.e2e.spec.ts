@@ -95,18 +95,31 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     await expect(connectImportedBtn).toBeVisible();
     await connectImportedBtn.click();
 
+    // Clicking the status indicator dot does NOT collapse or expand the connection
+    const importedSchemaRow = page.getByText('main', { exact: true }).first();
+    await expect(importedSchemaRow).toBeVisible();
+    await page.getByLabel(/Imported SQLite Profile status: Connected/i).click();
+    await expect(importedSchemaRow).toBeVisible();
+
+    // Clicking the connection name label collapses and re-expands cleanly
+    const importedLabel = page.getByText('Imported SQLite Profile').first();
+    await importedLabel.click();
+    await expect(importedSchemaRow).toBeHidden();
+    await importedLabel.click();
+    await expect(importedSchemaRow).toBeVisible();
+
     // Disconnect via right-click context menu
-    await page.getByText('Imported SQLite Profile').first().click({ button: 'right' });
+    await importedLabel.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Disconnect', exact: true }).click();
     await expect(connectImportedBtn).toBeVisible();
 
     // Reconnect via right-click context menu
-    await page.getByText('Imported SQLite Profile').first().click({ button: 'right' });
+    await importedLabel.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Connect', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Disconnect Imported SQLite Profile' })).toBeAttached();
 
     // Disconnect via root hover icon button
-    await page.getByText('Imported SQLite Profile').first().hover();
+    await importedLabel.hover();
     await page.getByRole('button', { name: 'Disconnect Imported SQLite Profile' }).click();
     await expect(connectImportedBtn).toBeVisible();
 
