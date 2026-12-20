@@ -6,6 +6,7 @@ import {
 } from '../types/database';
 import { INITIAL_ECOMMERCE_TABLES } from '../engine/sqlEngineCore';
 import { databaseManager } from '../engine/databaseManager';
+import { postVsCodeMessage } from '../utils/exportData';
 
 export type VsCodeViewMode = 'standalone' | 'sidebar' | 'editor';
 
@@ -165,6 +166,7 @@ export function useVsCodeHostSync(
     };
 
     window.addEventListener('message', handleMessage);
+    postVsCodeMessage({ command: 'webviewReady' });
     return () => window.removeEventListener('message', handleMessage);
   }, [setConnections, setTabs]);
 

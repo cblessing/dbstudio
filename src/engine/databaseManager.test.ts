@@ -923,3 +923,133 @@ test('extension persists saveNavigatorState in globalState and injects it into w
     CjsModule._load = origLoad;
   }
 });
+
+
+test('extension resets persisted live connections to connecting on startup and syncs on webviewReady', async () => {
+  const path = await import('node:path');
+  const mod = await import('node:module');
+  const require = mod.createRequire(import.meta.url);
+  const CjsModule = mod.default as any;
+
+  const storage = new Map<string, unknown>([
+    [
+      'dbstudio.connections',
+      [
+        {
+          id: 'live_was_connected',
+          name: 'Local SQL Server',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 1,
+          database: 'db',
+          username: 'u',
+          ssl: false,
+          status: 'connected',
+          pingMs: 12,
+          schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+        },
+        {
+          id: 'live_was_disconnected',
+          name: 'Offline PG',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 1,
+          database: 'db',
+          username: 'u',
+          ssl: false,
+          status: 'disconnected',
+          schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+        },
+      ],
+    ],
+  ]);
+
+  let messageHandler: ((msg: unknown) => Promise<void>) | null = null;
+  let openCmdCb: (() => void) | null = null;
+  const htmls: string[] = [];
+  const posted: any[] = [];
+
+  const vscodeMock = {
+    ViewColumn: { One: 1, Beside: -2 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    Uri: {
+      joinPath: (base: { fsPath: string }, ...segs: string[]) => ({
+        fsPath: path.join(base.fsPath, ...segs),
+        toString: () => `file://${path.join(base.fsPath, ...segs)}`,
+      }),
+    },
+    commands: {
+      registerCommand: (id: string, cb: () => void) => {
+        if (id === 'database-studio.open') openCmdCb = cb;
+        return { dispose: () => {} };
+      },
+    },
+    window: {
+      activeTextEditor: undefined,
+      registerWebviewViewProvider: () => ({ dispose: () => {} }),
+      createWebviewPanel: () => ({
+        webview: {
+          _html: '',
+          get html() {
+            return this._html;
+          },
+          set html(v: string) {
+            this._html = v;
+            htmls.push(v);
+          },
+          cspSource: 'https://file+.vscode-resource.vscode-cdn.net',
+          asWebviewUri: (uri: { fsPath: string }) => uri.fsPath,
+          onDidReceiveMessage: (cb: (msg: unknown) => Promise<void>) => {
+            messageHandler = cb;
+            return { dispose: () => {} };
+          },
+          postMessage: (msg: unknown) => {
+            posted.push(msg);
+          },
+        },
+        onDidDispose: () => ({ dispose: () => {} }),
+        reveal: () => {},
+        dispose: () => {},
+      }),
+    },
+    workspace: { fs: {} },
+  };
+
+  const origLoad = CjsModule._load;
+  CjsModule._load = function (request: string, parent: any, isMain: boolean) {
+    if (request === 'vscode') return vscodeMock;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    const extPath = path.resolve(process.cwd(), 'out/extension.js');
+    const globalState = {
+      get: (k: string) => storage.get(k),
+      update: async (k: string, v: unknown) => {
+        storage.set(k, v);
+      },
+    };
+    delete require.cache[extPath];
+    const ext = require(extPath);
+    ext.activate({ extensionUri: { fsPath: process.cwd() }, globalState, subscriptions: [] });
+    (openCmdCb as unknown as () => void)();
+
+    assert.ok(htmls[0].includes('"id":"live_was_connected"'));
+    assert.ok(htmls[0].includes('"status":"connecting"'));
+    assert.ok(htmls[0].includes('"id":"live_was_disconnected"'));
+    assert.ok(htmls[0].includes('"status":"disconnected"'));
+    assert.ok(!htmls[0].includes('"status":"connected"'));
+
+    await (messageHandler as unknown as (msg: unknown) => Promise<void>)({
+      command: 'webviewReady',
+    });
+    const syncMsg = posted.find((m) => m.command === 'syncState');
+    assert.ok(syncMsg, 'webviewReady should reply with syncState');
+    assert.equal(Array.isArray(syncMsg.connections), true);
+
+    // Wait briefly for the unreachable 127.0.0.1:1 probe to settle cleanly to disconnected
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  } finally {
+    CjsModule._load = origLoad;
+  }
+});

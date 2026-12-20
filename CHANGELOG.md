@@ -2,6 +2,14 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.5.2] - Pre-Release
+
+### Fixed
+- **Startup Live-Connection Verification & Schema Refresh**:
+  - Live network database connections persisted with `status: 'connected'` now start in **`connecting`** state on extension activation instead of falsely displaying stale connected badges or cached empty schemas.
+  - The extension host tests each previously connected live connection in parallel on startup, introspects its live schema on success, marks unreachable connections **`disconnected`**, and skips overriding any connection the user manually changes mid-probe.
+  - Added a **`webviewReady`** sync handshake so webviews immediately receive any startup verification results that completed before mounting.
+
 ## [1.5.1] - Pre-Release
 
 ### Changed

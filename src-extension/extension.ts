@@ -4,9 +4,14 @@ import * as fs from 'fs';
 import * as crypto from 'crypto';
 import { LiveConnectionService, SecretStoreLike } from './drivers/connectionService';
 import { tryHandleLiveRpcMessage } from './drivers/rpcHandler';
-import { isLiveDriverType } from './drivers/types';
 import { handleSaveFileMessage } from './fileExport';
 import { handleOpenSqlFileMessage, registerSqlFileSupport } from './sqlFileSupport';
+import {
+  StartupProbeResult,
+  applyStartupProbeResult,
+  prepareConnectionsForStartup,
+  restoreAndVerifyLiveConnections,
+} from './startupConnections';
 
 export { LiveConnectionService };
 
@@ -44,7 +49,9 @@ class ExtensionStateStore {
   public attachStorage(globalState?: vscode.Memento) {
     this.globalState = globalState;
     const saved = globalState?.get<any[]>(CONNECTIONS_STORAGE_KEY);
-    this.connections = Array.isArray(saved) ? stripConnectionSecrets(saved) : undefined;
+    this.connections = Array.isArray(saved)
+      ? prepareConnectionsForStartup(stripConnectionSecrets(saved))
+      : undefined;
     const savedHistory = globalState?.get<Array<string | DdlHistoryRecord>>(DDL_HISTORY_STORAGE_KEY);
     this.ddlHistory = Array.isArray(savedHistory)
       ? savedHistory.slice(-MAX_DDL_HISTORY)
@@ -56,6 +63,18 @@ class ExtensionStateStore {
   public saveNavigatorState(state: Record<string, unknown>) {
     this.navigatorState = state;
     void this.globalState?.update(NAVIGATOR_STATE_STORAGE_KEY, state);
+  }
+
+  public applyStartupVerificationResult(result: StartupProbeResult) {
+    if (!this.connections) return;
+    const { connections: next, changed } = applyStartupProbeResult(this.connections, result);
+    if (!changed) return;
+    this.connections = stripConnectionSecrets(next);
+    void this.globalState?.update(CONNECTIONS_STORAGE_KEY, this.connections);
+    refreshSqlStatusBar?.();
+    for (const wv of this.webviews) {
+      wv.postMessage({ command: 'syncState', connections: this.connections });
+    }
   }
 
   public registerWebview(webview: vscode.Webview, disposables?: vscode.Disposable[]) {
@@ -134,33 +153,12 @@ function createFallbackSecretStore(): SecretStoreLike {
   };
 }
 
-function restoreLiveConnections(
-  service: LiveConnectionService,
-  connections?: any[]
-): void {
-  if (!connections) return;
-  for (const conn of connections) {
-    if (!conn || !isLiveDriverType(conn.type)) continue;
-    void service
-      .saveConnection({
-        id: conn.id,
-        type: conn.type,
-        host: conn.host,
-        port: conn.port,
-        database: conn.database,
-        username: conn.username,
-        ssl: conn.ssl === true,
-        rejectUnauthorized: conn.rejectUnauthorized !== false,
-        ssh: conn.ssh,
-      })
-      .catch(() => {});
-  }
-}
-
 export function activate(context: vscode.ExtensionContext) {
   liveConnectionService = new LiveConnectionService(context.secrets ?? createFallbackSecretStore());
   stateStore.attachStorage(context.globalState);
-  restoreLiveConnections(liveConnectionService, stateStore.connections);
+  void restoreAndVerifyLiveConnections(liveConnectionService, stateStore.connections, (result) =>
+    stateStore.applyStartupVerificationResult(result)
+  );
   const openDisposable = vscode.commands.registerCommand('database-studio.open', () =>
     openEditorTab(context.extensionUri, { editorType: 'query' })
   );
@@ -370,6 +368,11 @@ const WEBVIEW_MESSAGE_HANDLERS: Record<string, WebviewMsgHandler> = {
   openFullView: () => { vscode.commands.executeCommand('database-studio.open'); },
   openEditor: (msg, _wv, extUri) => openEditorTab(extUri, parseEditorConfig(msg)),
   stateUpdate: (msg, wv) => handleStateUpdateMessage(wv, msg),
+  webviewReady: (_msg, wv) => {
+    if (stateStore.connections) {
+      wv.postMessage({ command: 'syncState', connections: stateStore.connections });
+    }
+  },
   saveNavigatorState: (msg) => {
     if (msg.navigatorState && typeof msg.navigatorState === 'object') {
       stateStore.saveNavigatorState(msg.navigatorState as Record<string, unknown>);

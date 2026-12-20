@@ -234,4 +234,129 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
     await page.getByRole('button', { name: 'Dismiss connection error' }).click();
     await expect(alert).toBeHidden();
   });
+
+  test('renders startup connecting spinner and updates status and introspected tables on syncState', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.addInitScript(() => {
+      const mockWin = window as Window & {
+        __VSCODE_INITIAL_CONNECTIONS__?: unknown[];
+        __postedMessages?: unknown[];
+        __vscodeApi?: { postMessage: (msg: unknown) => void };
+      };
+      mockWin.__postedMessages = [];
+      mockWin.__vscodeApi = {
+        postMessage: (msg: unknown) => {
+          mockWin.__postedMessages?.push(msg);
+        },
+      };
+      mockWin.__VSCODE_INITIAL_CONNECTIONS__ = [
+        {
+          id: 'startup_mssql',
+          name: 'Local SQL Server',
+          type: 'sqlserver',
+          host: '127.0.0.1',
+          port: 1433,
+          database: 'master',
+          username: 'sa',
+          ssl: false,
+          colorBadge: '#cc2927',
+          status: 'connecting',
+          schemas: [{ name: 'dbo', tables: [], views: [], procedures: [] }],
+        },
+        {
+          id: 'startup_offline',
+          name: 'Offline PG',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 5432,
+          database: 'db',
+          username: 'postgres',
+          ssl: false,
+          colorBadge: '#336791',
+          status: 'connecting',
+          schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+        },
+      ];
+    });
+
+    await page.goto('/');
+
+    // Both live connections start in connecting state (not falsely connected)
+    await expect(page.getByLabel(/Local SQL Server status: Connecting/i)).toBeVisible();
+    await expect(page.getByLabel(/Offline PG status: Connecting/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Connecting Local SQL Server' })).toBeVisible();
+
+    // Webview sends webviewReady handshake to the host
+    const readySent = await page.evaluate(() => {
+      const msgs = (window as Window & { __postedMessages?: Array<{ command?: string }> }).__postedMessages ?? [];
+      return msgs.some((m) => m.command === 'webviewReady');
+    });
+    expect(readySent).toBe(true);
+
+    // Host finishes probing: SQL Server succeeds with introspected tables; PG fails -> disconnected
+    await page.evaluate(() => {
+      window.postMessage(
+        {
+          command: 'syncState',
+          connections: [
+            {
+              id: 'startup_mssql',
+              name: 'Local SQL Server',
+              type: 'sqlserver',
+              host: '127.0.0.1',
+              port: 1433,
+              database: 'master',
+              username: 'sa',
+              ssl: false,
+              colorBadge: '#cc2927',
+              status: 'connected',
+              pingMs: 14,
+              schemas: [
+                {
+                  name: 'dbo',
+                  tables: [
+                    {
+                      name: 'Invoices',
+                      schema: 'dbo',
+                      rowCount: 42,
+                      columns: [{ name: 'id', type: 'INT', nullable: false, primaryKey: true }],
+                    },
+                  ],
+                  views: [],
+                  procedures: [],
+                },
+              ],
+            },
+            {
+              id: 'startup_offline',
+              name: 'Offline PG',
+              type: 'postgres',
+              host: '127.0.0.1',
+              port: 5432,
+              database: 'db',
+              username: 'postgres',
+              ssl: false,
+              colorBadge: '#336791',
+              status: 'disconnected',
+              schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+            },
+          ],
+        },
+        window.location.origin
+      );
+    });
+
+    await expect(page.getByLabel(/Local SQL Server status: Connected/i)).toBeVisible();
+    await expect(page.getByLabel(/Offline PG status: Disconnected/i)).toBeVisible();
+
+    // Expanding Local SQL Server -> dbo -> Tables shows the newly introspected table
+    await page.getByText('Local SQL Server').first().click();
+    await page.getByText('dbo', { exact: true }).first().click();
+    await page.getByText('Tables', { exact: true }).first().click();
+    await expect(page.getByText('Invoices', { exact: true }).first()).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
 });
