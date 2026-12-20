@@ -12,7 +12,7 @@ All notable changes to **Database Studio** will be documented in this file.
   - Added dialect-aware statement splitting for PL/SQL `BEGIN ... END;` blocks, Oracle `q'[...]'` quotes, standalone `/` and T-SQL `GO` batch separators, Redis line commands, and MongoDB JSON command objects.
   - Added a status bar connection picker (`database-studio.selectSqlConnection`) persisted in `globalState` that prioritizes recommended connections for the detected dialect and updates immediately when files open, edit, or switch tabs.
   - Reuses a side-by-side results panel (`ViewColumn.Beside`) when running or explaining statements from database script files.
-  - Added context-aware **Connect / Disconnect** icon buttons on root connection rows (visible immediately when disconnected, on hover when connected) and corresponding **Connect** / **Disconnect** actions in the connection right-click context menu.
+  - Added context-aware **Connect / Disconnect** icon buttons on root connection rows (visible immediately when disconnected, on hover when connected) and corresponding **Connect** / **Disconnect** actions in the connection right-click context menu, with inline error banners (including an **Edit Settings** action) and VS Code error notifications when a connection attempt fails.
 
 ## [1.4.0] - Stable Release
 

@@ -132,4 +132,100 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
 
     expect(errors).toEqual([]);
   });
+
+  test('displays inline error banner and posts VS Code error toast when reconnect fails', async ({ page }) => {
+    interface MockPostedMsg {
+      command?: string;
+      requestId?: string;
+      config?: unknown;
+      text?: string;
+    }
+    type MockWindow = Window & {
+      __postedMessages?: MockPostedMsg[];
+      __vscodeApi?: { postMessage: (msg: MockPostedMsg) => void };
+    };
+
+    await page.addInitScript(() => {
+      const mockWin = window as MockWindow;
+      const posted: MockPostedMsg[] = [];
+      mockWin.__postedMessages = posted;
+      mockWin.__vscodeApi = {
+        postMessage: (msg: MockPostedMsg) => {
+          posted.push(msg);
+          if (msg.command === 'testLiveConnection') {
+            setTimeout(() => {
+              window.postMessage(
+                {
+                  command: 'rpcResponse',
+                  requestId: msg.requestId,
+                  ok: true,
+                  data: {
+                    success: false,
+                    latencyMs: 0,
+                    message: 'password authentication failed for user "postgres"',
+                  },
+                },
+                window.location.origin
+              );
+            }, 0);
+          } else if (msg.command === 'saveLiveConnection') {
+            setTimeout(() => {
+              window.postMessage(
+                { command: 'rpcResponse', requestId: msg.requestId, ok: true, data: msg.config },
+                window.location.origin
+              );
+            }, 0);
+          }
+        },
+      };
+    });
+
+    await page.goto('/');
+
+    const importPayload = JSON.stringify({
+      version: 1,
+      connections: [
+        {
+          name: 'Failing PG',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 5432,
+          database: 'postgres',
+          username: 'postgres',
+          ssl: false,
+        },
+      ],
+    });
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles({
+      name: 'failing-pg.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(importPayload, 'utf8'),
+    });
+
+    await page.getByRole('button', { name: 'Connect Failing PG' }).click();
+
+    const alert = page.getByRole('alert');
+    await expect(alert).toBeVisible();
+    await expect(alert).toContainText('Failed to connect to Failing PG');
+    await expect(alert).toContainText('password authentication failed');
+
+    const errorMessages = await page.evaluate(() =>
+      ((window as MockWindow).__postedMessages || []).filter((m) => m.command === 'error')
+    );
+    expect(errorMessages.length).toBe(1);
+    expect(errorMessages[0].text).toContain('password authentication failed');
+
+    // Edit Settings opens modal and clears banner
+    await alert.getByRole('button', { name: 'Edit Settings' }).click();
+    await expect(alert).toBeHidden();
+    await expect(page.getByRole('dialog', { name: /Edit .*Connection/i })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    // Retry and verify dismiss button clears banner
+    await page.getByRole('button', { name: 'Connect Failing PG' }).click();
+    await expect(alert).toBeVisible();
+    await page.getByRole('button', { name: 'Dismiss connection error' }).click();
+    await expect(alert).toBeHidden();
+  });
 });

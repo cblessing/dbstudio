@@ -217,6 +217,32 @@ function buildConnectedLiveProfile(
   };
 }
 
+async function connectLiveInVsCode(
+  conn: DatabaseConnection
+): Promise<{ connection: DatabaseConnection; error?: string }> {
+  try {
+    const payload = toLiveConnectionPayload(conn);
+    const testRes = await testLiveConnection(payload, '');
+    if (!testRes.success) {
+      return {
+        connection: disconnectConnectionProfile(conn),
+        error: testRes.message || 'Failed to connect',
+      };
+    }
+
+    await saveLiveConnection(payload, '').catch(() => {});
+    const liveTables = await introspectLiveSchema(conn.id).catch(() => null);
+    return {
+      connection: buildConnectedLiveProfile(conn, testRes.latencyMs, testRes.version, liveTables),
+    };
+  } catch (err: unknown) {
+    return {
+      connection: disconnectConnectionProfile(conn),
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
 export async function connectConnectionProfile(
   conn: DatabaseConnection
 ): Promise<{ connection: DatabaseConnection; error?: string }> {
@@ -226,21 +252,7 @@ export async function connectConnectionProfile(
   if (!isVsCodeWebview()) {
     return { connection: { ...conn, status: 'connected', pingMs: conn.pingMs ?? 12 } };
   }
-
-  const payload = toLiveConnectionPayload(conn);
-  const testRes = await testLiveConnection(payload, '');
-  if (!testRes.success) {
-    return {
-      connection: disconnectConnectionProfile(conn),
-      error: testRes.message || 'Failed to connect',
-    };
-  }
-
-  await saveLiveConnection(payload, '').catch(() => {});
-  const liveTables = await introspectLiveSchema(conn.id).catch(() => null);
-  return {
-    connection: buildConnectedLiveProfile(conn, testRes.latencyMs, testRes.version, liveTables),
-  };
+  return connectLiveInVsCode(conn);
 }
 
 export async function registerImportedLiveConnections(

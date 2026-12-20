@@ -228,6 +228,25 @@ test('disconnectConnectionProfile and connectConnectionProfile handle embedded, 
     const liveFail = await connectConnectionProfile(pgConn);
     assert.equal(liveFail.connection.status, 'disconnected');
     assert.equal(liveFail.error, 'Connection refused');
+
+    // Rejected RPC promise is caught and returned as a disconnected error result
+    const prevPost = (globalThis as any).__vscodeApi.postMessage;
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'testLiveConnection') {
+        queueMicrotask(() => {
+          for (const cb of listeners) {
+            cb({
+              origin: mockOrigin,
+              data: { command: 'rpcResponse', requestId: msg.requestId, ok: false, error: 'Auth timeout' },
+            });
+          }
+        });
+      }
+    };
+    const liveReject = await connectConnectionProfile(pgConn);
+    assert.equal(liveReject.connection.status, 'disconnected');
+    assert.equal(liveReject.error, 'Auth timeout');
+    (globalThis as any).__vscodeApi.postMessage = prevPost;
   } finally {
     (globalThis as any).window = origWindow;
     (globalThis as any).__vscodeApi = origApi;

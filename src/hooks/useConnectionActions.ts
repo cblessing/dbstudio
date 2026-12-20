@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { DatabaseConnection } from '../types/database';
 import { ConfirmModalConfig } from '../components/vscode/WorkspaceChrome';
-import { downloadFile } from '../utils/exportData';
+import { downloadFile, postVsCodeMessage } from '../utils/exportData';
 import { deleteLiveConnection, isNetworkDatabaseType } from '../utils/liveBridge';
 import { databaseManager } from '../engine/databaseManager';
 import {
@@ -73,9 +73,9 @@ export function useConnectionActions({
     onLogMessage?.(`[${ts}] Disconnected from "${target.name}".`);
   };
 
-  const handleConnectConnection = async (connId: string) => {
+  const handleConnectConnection = async (connId: string): Promise<string | null> => {
     const conn = connections.find((c) => c.id === connId);
-    if (!conn || conn.status === 'connecting') return;
+    if (!conn || conn.status === 'connecting') return null;
     setConnections((prev) =>
       prev.map((c) => (c.id === connId ? { ...c, status: 'connecting' } : c))
     );
@@ -89,11 +89,14 @@ export function useConnectionActions({
       return next;
     });
     const ts = new Date().toLocaleTimeString();
-    onLogMessage?.(
-      error
-        ? `[${ts}] ERROR connecting to "${conn.name}": ${error}`
-        : `[${ts}] Connected to "${conn.name}" (${connection.pingMs ?? 1}ms).`
-    );
+    if (error) {
+      const message = `Failed to connect to "${conn.name}": ${error}`;
+      postVsCodeMessage({ command: 'error', text: message });
+      onLogMessage?.(`[${ts}] ERROR connecting to "${conn.name}": ${error}`);
+      return error;
+    }
+    onLogMessage?.(`[${ts}] Connected to "${conn.name}" (${connection.pingMs ?? 1}ms).`);
+    return null;
   };
 
   const handleRefreshConnection = async (connId: string) => {

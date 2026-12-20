@@ -21,6 +21,7 @@ import { ObjectGroupSpec } from '../../utils/navigatorObjects';
 import { SchemaObjectGroups } from './NavigatorTreeNodes';
 import {
   NavigatorHeader,
+  ConnectionErrorBanner,
   ConnectionTreeHeader,
   SchemaTreeRow,
 } from './NavigatorHeaderRows';
@@ -35,7 +36,7 @@ interface DatabaseNavigatorProps extends NavigatorMenuCallbacks {
   onSelectConnection: (id: string) => void;
   onOpenNewConnectionModal: () => void;
   onEditConnection: (conn: DatabaseConnection) => void;
-  onConnectConnection?: (id: string) => void | Promise<void>;
+  onConnectConnection?: (id: string) => void | Promise<string | null | void>;
   onDisconnectConnection?: (id: string) => void;
   onRefreshConnection?: (id: string) => void;
   onRefreshAllConnections?: () => void;
@@ -80,6 +81,11 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
   const [expandedViews, setExpandedViews] = useState<Record<string, boolean>>({});
   const [showOracleMaintained, setShowOracleMaintained] = useState(false);
   const [refreshingConnId, setRefreshingConnId] = useState<string | null>(null);
+  const [connectionError, setConnectionError] = useState<{
+    connId: string;
+    connName: string;
+    message: string;
+  } | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -195,13 +201,24 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
 
   const handleConnectSingle = async (connId: string) => {
     if (!onConnectConnection) return;
+    setConnectionError((prev) => (prev?.connId === connId ? null : prev));
     onSelectConnection(connId);
-    await onConnectConnection(connId);
+    const err = await onConnectConnection(connId);
+    if (typeof err === 'string' && err) {
+      const target = connections.find((c) => c.id === connId);
+      setConnectionError({ connId, connName: target?.name ?? connId, message: err });
+    }
   };
 
   const handleDisconnectSingle = (connId: string) => {
     if (!onDisconnectConnection) return;
+    setConnectionError((prev) => (prev?.connId === connId ? null : prev));
     onDisconnectConnection(connId);
+  };
+
+  const handleEditConnection = (conn: DatabaseConnection) => {
+    setConnectionError((prev) => (prev?.connId === conn.id ? null : prev));
+    onEditConnection(conn);
   };
 
   const handleConnectionContextMenu = (e: React.MouseEvent, conn: DatabaseConnection) =>
@@ -210,7 +227,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
       buildConnectionContextMenuItems(conn, true, {
         onConnectConnection: onConnectConnection ? handleConnectSingle : undefined,
         onDisconnectConnection: onDisconnectConnection ? handleDisconnectSingle : undefined,
-        onEditConnection,
+        onEditConnection: handleEditConnection,
         onRefreshConnection,
         onOpenSqlEditor,
         onExportSqlite: onExportDatabase,
@@ -268,6 +285,18 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
           )}
         </div>
       </div>
+
+      {connectionError && (
+        <ConnectionErrorBanner
+          connName={connectionError.connName}
+          message={connectionError.message}
+          onEditSettings={(() => {
+            const failing = connections.find((c) => c.id === connectionError.connId);
+            return failing ? () => handleEditConnection(failing) : undefined;
+          })()}
+          onDismiss={() => setConnectionError(null)}
+        />
+      )}
 
       <div className="flex-1 overflow-y-auto py-1">
         {!hasConnection ? (

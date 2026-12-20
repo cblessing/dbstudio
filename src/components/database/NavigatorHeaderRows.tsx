@@ -16,7 +16,50 @@ import {
   Plug,
   Unplug,
   Loader2,
+  AlertCircle,
+  X,
 } from 'lucide-react';
+
+export function ConnectionErrorBanner({
+  connName,
+  message,
+  onEditSettings,
+  onDismiss,
+}: {
+  connName: string;
+  message: string;
+  onEditSettings?: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="bg-rose-950/50 border-b border-rose-800/70 px-2.5 py-2 text-[11px] text-rose-200 flex items-start gap-2"
+    >
+      <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="font-medium text-rose-100 truncate">Failed to connect to {connName}</div>
+        <div className="text-rose-200/90 break-words leading-snug">{message}</div>
+        {onEditSettings && (
+          <button
+            onClick={onEditSettings}
+            className="mt-0.5 inline-flex items-center text-[10px] font-medium px-1.5 py-0.5 rounded bg-rose-900/70 hover:bg-rose-800 text-rose-100 transition-colors"
+          >
+            Edit Settings
+          </button>
+        )}
+      </div>
+      <button
+        onClick={onDismiss}
+        title="Dismiss error"
+        aria-label="Dismiss connection error"
+        className="p-0.5 rounded hover:bg-rose-900/70 text-rose-300 hover:text-white shrink-0"
+      >
+        <X className="w-3 h-3" />
+      </button>
+    </div>
+  );
+}
 
 export function NavigatorHeader({
   hasConnection,
