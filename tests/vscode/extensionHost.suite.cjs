@@ -45,11 +45,40 @@ async function verifyWorkspaceFsRoundTrip() {
   }
 }
 
+async function verifySqlFileCodeLens() {
+  const fixturePath = path.resolve(
+    __dirname,
+    '..',
+    'fixtures',
+    'scripts',
+    'sqlite-ecommerce.sql'
+  );
+  const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(fixturePath));
+  await vscode.window.showTextDocument(doc);
+
+  let lenses = [];
+  for (let attempt = 0; attempt < 10; attempt++) {
+    lenses = (await vscode.commands.executeCommand('vscode.executeCodeLensProvider', doc.uri)) || [];
+    if (lenses.length >= 9) break;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+
+  assert.equal(lenses.length, 9, `Expected 9 CodeLenses (3 statements x 3), got ${lenses.length}`);
+  for (let i = 0; i < 3; i++) {
+    const base = i * 3;
+    assert.match(lenses[base].command.title, /Run against /);
+    assert.match(lenses[base + 1].command.title, /Change target connection/);
+    assert.match(lenses[base + 2].command.title, /Explain$/);
+  }
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+}
+
 async function run() {
   const tests = [
     ['activates Database Studio extension in isolated host', verifyExtensionActivation],
     ['registers all Database Studio commands', verifyRegisteredCommands],
     ['opens SQL Console and ER Diagram webview panels without error', verifyWebviewCommandsExecute],
+    ['provides ordered SQL file CodeLenses with target connection', verifySqlFileCodeLens],
     ['writes and reads export files via vscode.workspace.fs', verifyWorkspaceFsRoundTrip],
   ];
 

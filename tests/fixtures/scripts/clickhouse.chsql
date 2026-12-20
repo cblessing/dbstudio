@@ -1,0 +1,5 @@
+-- ClickHouse SQL script (.chsql)
+
+SELECT version() AS clickhouse_version;
+
+SHOW DATABASES;

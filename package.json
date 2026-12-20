@@ -114,7 +114,12 @@
         {
           "command": "database-studio.runActiveSqlFile",
           "when": "databaseStudio.isDbFile || resourceLangId == sql || resourceExtname == .sql || resourceExtname == .plsql || resourceExtname == .pls || resourceExtname == .pks || resourceExtname == .pkb || resourceExtname == .pgsql || resourceExtname == .psql || resourceExtname == .mysql || resourceExtname == .tsql || resourceExtname == .redis || resourceExtname == .mongodb",
-          "group": "navigation"
+          "group": "navigation@1"
+        },
+        {
+          "command": "database-studio.selectSqlConnection",
+          "when": "databaseStudio.isDbFile || resourceLangId == sql || resourceExtname == .sql || resourceExtname == .plsql || resourceExtname == .pls || resourceExtname == .pks || resourceExtname == .pkb || resourceExtname == .pgsql || resourceExtname == .psql || resourceExtname == .mysql || resourceExtname == .tsql || resourceExtname == .redis || resourceExtname == .mongodb",
+          "group": "navigation@2"
         }
       ],
       "commandPalette": [

@@ -1,0 +1,10 @@
+-- BigQuery SQL script (.bqsql)
+
+SELECT CURRENT_TIMESTAMP() AS now_utc;
+
+WITH sample_data AS (
+  SELECT 1 AS id, 'alpha' AS label
+  UNION ALL
+  SELECT 2 AS id, 'beta' AS label
+)
+SELECT * FROM sample_data;

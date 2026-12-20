@@ -1,0 +1,6 @@
+// MongoDB command script (.mongodb)
+// Expected: Run-only CodeLens (no Explain lens)
+
+{ "ping": 1 }
+
+{ "listCollections": 1 }

@@ -9,7 +9,11 @@ import {
   buildDialectConflictWarning,
   detectDocumentDialect,
 } from './dbFileDialect';
-import { extractDocumentStatements, findStatementAtLine } from './sqlStatements';
+import {
+  ExtractedSqlStatement,
+  extractDocumentStatements,
+  findStatementAtLine,
+} from './sqlStatements';
 
 export const SQL_FILE_CONNECTION_KEY = 'dbstudio.sqlFileConnectionId';
 const DEFAULT_SQLITE_CONNECTION_ID = 'conn_sqlite_local';
@@ -18,6 +22,12 @@ const DEFAULT_SQLITE_CONNECTION: ConnectionSummary = {
   name: 'Local SQLite',
   type: 'sqlite',
 };
+
+export interface TargetConnectionInfo {
+  id: string;
+  name: string;
+  type?: string;
+}
 
 interface ConnectionSummary {
   id: string;
@@ -58,7 +68,67 @@ function createWarningBackgroundColor(): vscode.ThemeColor | undefined {
   return undefined;
 }
 
-export class SqlCodeLensProvider implements vscode.CodeLensProvider {
+function buildStatementLenses(
+  stmt: ExtractedSqlStatement,
+  filePath: string,
+  detected: DetectedFileDialect,
+  target: TargetConnectionInfo,
+  warning: string | null
+): vscode.CodeLens[] {
+  const range = new vscode.Range(stmt.startLine, 0, stmt.startLine, 0);
+  const lenses: vscode.CodeLens[] = [
+    new vscode.CodeLens(range, {
+      title: `$(play) Run against ${target.name}`,
+      command: 'database-studio.runSqlFromFile',
+      arguments: [stmt.sql, filePath, false],
+    }),
+    new vscode.CodeLens(range, {
+      title: warning
+        ? `$(warning) Change target connection (${detected.label} detected)`
+        : '$(database) Change target connection',
+      tooltip: warning
+        ? `${warning}. Click to switch target connection.`
+        : 'Select Database Studio target connection',
+      command: 'database-studio.selectSqlConnection',
+    }),
+  ];
+  if (detected.supportsExplain) {
+    lenses.push(
+      new vscode.CodeLens(range, {
+        title: '$(git-commit) Explain',
+        command: 'database-studio.runSqlFromFile',
+        arguments: [stmt.sql, filePath, true],
+      })
+    );
+  }
+  return lenses;
+}
+
+export class SqlCodeLensProvider implements vscode.CodeLensProvider, vscode.Disposable {
+  private readonly changeEmitter: vscode.EventEmitter<void> | undefined;
+  public readonly onDidChangeCodeLenses: vscode.Event<void> | undefined;
+
+  constructor(
+    private readonly getTargetConnection: () => TargetConnectionInfo = () => ({
+      id: DEFAULT_SQLITE_CONNECTION_ID,
+      name: 'Local SQLite',
+      type: 'sqlite',
+    })
+  ) {
+    if (typeof vscode.EventEmitter === 'function') {
+      this.changeEmitter = new vscode.EventEmitter<void>();
+      this.onDidChangeCodeLenses = this.changeEmitter.event;
+    }
+  }
+
+  public refresh(): void {
+    this.changeEmitter?.fire();
+  }
+
+  public dispose(): void {
+    this.changeEmitter?.dispose();
+  }
+
   public provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const text = document.getText();
     const detected = detectDocumentDialect({
@@ -68,26 +138,14 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
     });
     if (!detected) return [];
 
+    const target = this.getTargetConnection();
+    const warning = buildDialectConflictWarning(detected, target.type);
     const statements = extractDocumentStatements(text, detected.parserMode);
     const lenses: vscode.CodeLens[] = [];
     for (const stmt of statements) {
-      const range = new vscode.Range(stmt.startLine, 0, stmt.startLine, 0);
       lenses.push(
-        new vscode.CodeLens(range, {
-          title: '$(play) Run in Database Studio',
-          command: 'database-studio.runSqlFromFile',
-          arguments: [stmt.sql, document.uri.fsPath, false],
-        })
+        ...buildStatementLenses(stmt, document.uri.fsPath, detected, target, warning)
       );
-      if (detected.supportsExplain) {
-        lenses.push(
-          new vscode.CodeLens(range, {
-            title: '$(git-commit) Explain',
-            command: 'database-studio.runSqlFromFile',
-            arguments: [stmt.sql, document.uri.fsPath, true],
-          })
-        );
-      }
     }
     return lenses;
   }
@@ -190,7 +248,8 @@ export class SqlConnectionStatusBar implements vscode.Disposable {
 
   constructor(
     private readonly globalState: vscode.Memento | undefined,
-    private readonly getConnections: () => ConnectionSummary[]
+    private readonly getConnections: () => ConnectionSummary[],
+    private readonly onSelectionChange?: () => void
   ) {
     this.selectedConnectionId = globalState?.get<string>(SQL_FILE_CONNECTION_KEY);
     if (typeof vscode.window?.createStatusBarItem === 'function') {
@@ -212,6 +271,15 @@ export class SqlConnectionStatusBar implements vscode.Disposable {
 
   public getSelectedConnectionId(): string {
     return this.getSelectedConnection().id;
+  }
+
+  public getSelectedConnectionInfo(): TargetConnectionInfo {
+    const selected = this.getSelectedConnection();
+    return {
+      id: selected.id,
+      name: resolveConnectionDisplayName(this.getConnections(), selected.id),
+      type: selected.type,
+    };
   }
 
   public refresh(editor?: vscode.TextEditor): void {
@@ -254,6 +322,7 @@ export class SqlConnectionStatusBar implements vscode.Disposable {
     this.selectedConnectionId = picked.connId;
     await this.globalState?.update(SQL_FILE_CONNECTION_KEY, picked.connId);
     this.refresh(vscode.window.activeTextEditor);
+    this.onSelectionChange?.();
     return picked.connId;
   }
 
@@ -308,11 +377,19 @@ export function registerSqlFileSupport(
   context: vscode.ExtensionContext,
   deps: SqlFileSupportDeps
 ): { refreshStatusBar: () => void } {
-  const statusBar = new SqlConnectionStatusBar(context.globalState, deps.getConnections);
+  const codeLensRef: { provider?: SqlCodeLensProvider } = {};
+  const statusBar = new SqlConnectionStatusBar(
+    context.globalState,
+    deps.getConnections,
+    () => codeLensRef.provider?.refresh()
+  );
+  const codeLensProvider = new SqlCodeLensProvider(() => statusBar.getSelectedConnectionInfo());
+  codeLensRef.provider = codeLensProvider;
   statusBar.refresh(vscode.window.activeTextEditor);
 
   const subscriptions: vscode.Disposable[] = [
     statusBar,
+    codeLensProvider,
     registerRunFromFileCommand(statusBar, deps),
     registerRunActiveFileCommand(statusBar, deps),
     vscode.commands.registerCommand('database-studio.selectSqlConnection', () =>
@@ -322,7 +399,7 @@ export function registerSqlFileSupport(
 
   if (typeof vscode.languages?.registerCodeLensProvider === 'function') {
     subscriptions.push(
-      vscode.languages.registerCodeLensProvider(buildCodeLensSelector(), new SqlCodeLensProvider())
+      vscode.languages.registerCodeLensProvider(buildCodeLensSelector(), codeLensProvider)
     );
   }
   if (typeof vscode.window?.onDidChangeActiveTextEditor === 'function') {
@@ -351,6 +428,9 @@ export function registerSqlFileSupport(
 
   context.subscriptions.push(...subscriptions);
   return {
-    refreshStatusBar: () => statusBar.refresh(vscode.window.activeTextEditor),
+    refreshStatusBar: () => {
+      statusBar.refresh(vscode.window.activeTextEditor);
+      codeLensProvider.refresh();
+    },
   };
 }

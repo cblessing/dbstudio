@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   SUPPORTED_DB_EXTENSIONS,
   SUPPORTED_DB_FILE_GLOBS,
@@ -9,6 +11,7 @@ import {
   detectDocumentDialect,
   formatConnectionTypeLabel,
 } from './dbFileDialect';
+import { extractDocumentStatements } from './sqlStatements';
 
 test('supported constants expose SQL dialects, Redis, and MongoDB', () => {
   assert.ok(SUPPORTED_DB_LANGUAGE_IDS.includes('sql'));
@@ -161,4 +164,35 @@ test('buildDialectConflictWarning flags mismatches without blocking compatible t
     buildDialectConflictWarning(sql, 'mongodb'),
     'Warning: SQL detected for MongoDB connection'
   );
+});
+
+test('all fixture scripts in tests/fixtures/scripts detect dialect and split statements cleanly', () => {
+  const fixturesDir = path.resolve(process.cwd(), 'tests', 'fixtures', 'scripts');
+  const expectations = [
+    { file: 'sqlite-ecommerce.sql', dialect: 'sql', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 3 },
+    { file: 'oracle-plsql-in-sql.sql', dialect: 'plsql', source: 'content', supportsExplain: true, parserMode: 'sql', count: 2 },
+    { file: 'oracle.plsql', dialect: 'plsql', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 2 },
+    { file: 'postgres.pgsql', dialect: 'postgres', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 2 },
+    { file: 'mysql.mysql', dialect: 'mysql', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 2 },
+    { file: 'sqlserver.tsql', dialect: 'tsql', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 3 },
+    { file: 'bigquery.bqsql', dialect: 'bigquery', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 2 },
+    { file: 'clickhouse.chsql', dialect: 'clickhouse', source: 'extension', supportsExplain: true, parserMode: 'sql', count: 2 },
+    { file: 'cache.redis', dialect: 'redis', source: 'extension', supportsExplain: false, parserMode: 'redis', count: 4 },
+    { file: 'commands.mongodb', dialect: 'mongodb', source: 'extension', supportsExplain: false, parserMode: 'mongodb', count: 2 },
+    { file: 'playground.mongodb.js', dialect: 'mongodb', source: 'extension', supportsExplain: false, parserMode: 'mongodb', count: 2 },
+  ] as const;
+
+  for (const exp of expectations) {
+    const filePath = path.join(fixturesDir, exp.file);
+    const text = fs.readFileSync(filePath, 'utf8');
+    const detected = detectDocumentDialect({ filePath, text });
+    assert.ok(detected, `Expected dialect detection for ${exp.file}`);
+    assert.equal(detected.dialect, exp.dialect, `${exp.file} dialect`);
+    assert.equal(detected.source, exp.source, `${exp.file} source`);
+    assert.equal(detected.supportsExplain, exp.supportsExplain, `${exp.file} supportsExplain`);
+    assert.equal(detected.parserMode, exp.parserMode, `${exp.file} parserMode`);
+
+    const stmts = extractDocumentStatements(text, detected.parserMode);
+    assert.equal(stmts.length, exp.count, `${exp.file} statement count`);
+  }
 });

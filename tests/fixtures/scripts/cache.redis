@@ -1,0 +1,7 @@
+# Redis commands script (.redis)
+# Expected: Run-only CodeLens (no Explain lens)
+
+PING
+KEYS *
+SET dbstudio:demo "hello"
+GET dbstudio:demo

@@ -1,0 +1,5 @@
+-- MySQL / MariaDB script (.mysql)
+
+SELECT VERSION() AS mysql_version;
+
+SHOW TABLES;

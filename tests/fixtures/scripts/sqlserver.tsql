@@ -1,0 +1,12 @@
+-- SQL Server T-SQL script (.tsql)
+-- Tests standalone GO batch separator handling.
+
+SET NOCOUNT ON;
+
+SELECT TOP 10 name, type_desc
+FROM sys.objects
+ORDER BY create_date DESC
+GO
+
+SELECT @@VERSION AS sql_server_version
+GO

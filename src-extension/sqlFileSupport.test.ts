@@ -53,10 +53,27 @@ function createVscodeMock() {
     constructor(public id: string) {}
   }
 
+  class MockEventEmitter {
+    private listeners: Array<() => void> = [];
+    public disposed = false;
+    public event = (cb: () => void) => {
+      this.listeners.push(cb);
+      return { dispose: () => {} };
+    };
+    public fire() {
+      for (const listener of this.listeners) listener();
+    }
+    public dispose() {
+      this.disposed = true;
+      this.listeners = [];
+    }
+  }
+
   const vscodeMock = {
     Range: MockRange,
     CodeLens: MockCodeLens,
     ThemeColor: MockThemeColor,
+    EventEmitter: MockEventEmitter,
     StatusBarAlignment: { Left: 1, Right: 2 },
     commands: {
       registerCommand: (id: string, cb: (...args: any[]) => any) => {
@@ -153,7 +170,7 @@ function loadSqlFileSupportWithMock(vscodeMock: any) {
   }
 }
 
-test('SqlCodeLensProvider emits Run/Explain for SQL, Run-only for Redis/MongoDB, and none for non-DB', () => {
+test('SqlCodeLensProvider emits Run against target, Change target connection, then Explain', () => {
   const mock = createVscodeMock();
   const { SqlCodeLensProvider } = loadSqlFileSupportWithMock(mock.vscodeMock);
   const provider = new SqlCodeLensProvider();
@@ -164,41 +181,87 @@ test('SqlCodeLensProvider emits Run/Explain for SQL, Run-only for Redis/MongoDB,
     getText: () => '-- header\nSELECT * FROM users;\nSELECT * FROM orders;',
   };
   const lenses = provider.provideCodeLenses(sqlDoc) as any[];
-  assert.equal(lenses.length, 4);
+  assert.equal(lenses.length, 6);
   assert.equal(lenses[0].range.startLine, 1);
-  assert.equal(lenses[0].command.title, '$(play) Run in Database Studio');
+  assert.equal(lenses[0].command.title, '$(play) Run against Local SQLite');
   assert.deepEqual(lenses[0].command.arguments, [
     'SELECT * FROM users',
     '/workspace/queries/users.sql',
     false,
   ]);
-  assert.equal(lenses[1].command.title, '$(git-commit) Explain');
-  assert.deepEqual(lenses[1].command.arguments, [
+  assert.equal(lenses[1].command.title, '$(database) Change target connection');
+  assert.equal(lenses[1].command.command, 'database-studio.selectSqlConnection');
+  assert.equal(lenses[2].command.title, '$(git-commit) Explain');
+  assert.deepEqual(lenses[2].command.arguments, [
     'SELECT * FROM users',
     '/workspace/queries/users.sql',
     true,
   ]);
-  assert.equal(lenses[2].range.startLine, 2);
+  assert.equal(lenses[3].range.startLine, 2);
 
-  // Redis -> Run only (no Explain)
+  // Dialect mismatch shows warning inline on Change target connection lens while keeping Explain last
+  const mssqlProvider = new SqlCodeLensProvider(() => ({
+    id: 'conn_mssql',
+    name: 'Corp MS SQL',
+    type: 'sqlserver',
+  }));
+  const plsqlDoc: any = {
+    languageId: 'sql',
+    uri: { fsPath: '/workspace/proc.sql' },
+    getText: () => 'DECLARE v NUMBER; BEGIN NULL; END;',
+  };
+  const mismatchLenses = mssqlProvider.provideCodeLenses(plsqlDoc) as any[];
+  assert.equal(mismatchLenses.length, 3);
+  assert.equal(mismatchLenses[0].command.title, '$(play) Run against Corp MS SQL');
+  assert.equal(
+    mismatchLenses[1].command.title,
+    '$(warning) Change target connection (PL/SQL detected)'
+  );
+  assert.equal(
+    mismatchLenses[1].command.tooltip,
+    'Warning: PL/SQL detected for MS SQL connection. Click to switch target connection.'
+  );
+  assert.equal(mismatchLenses[2].command.title, '$(git-commit) Explain');
+
+  // Redis -> Run + Change target connection (no Explain; warns against SQLite target)
   const redisDoc: any = {
     languageId: 'plaintext',
     uri: { fsPath: '/workspace/cache.redis' },
     getText: () => 'PING\nGET session:1',
   };
   const redisLenses = provider.provideCodeLenses(redisDoc) as any[];
-  assert.equal(redisLenses.length, 2);
-  assert.equal(redisLenses[0].command.title, '$(play) Run in Database Studio');
+  assert.equal(redisLenses.length, 4);
+  assert.equal(redisLenses[0].command.title, '$(play) Run against Local SQLite');
+  assert.equal(
+    redisLenses[1].command.title,
+    '$(warning) Change target connection (Redis detected)'
+  );
 
-  // MongoDB -> Run only (no Explain)
+  // Redis with matching Redis target clears warning and keeps Explain omitted
+  const redisProvider = new SqlCodeLensProvider(() => ({
+    id: 'conn_redis',
+    name: 'Local Redis',
+    type: 'redis',
+  }));
+  const matchingRedisLenses = redisProvider.provideCodeLenses(redisDoc) as any[];
+  assert.equal(matchingRedisLenses.length, 4);
+  assert.equal(matchingRedisLenses[0].command.title, '$(play) Run against Local Redis');
+  assert.equal(matchingRedisLenses[1].command.title, '$(database) Change target connection');
+  redisProvider.dispose();
+
+  // MongoDB -> Run + Change target connection (no Explain; warns against SQLite target)
   const mongoDoc: any = {
     languageId: 'javascript',
     uri: { fsPath: '/workspace/query.mongodb.js' },
     getText: () => '{ "ping": 1 }',
   };
   const mongoLenses = provider.provideCodeLenses(mongoDoc) as any[];
-  assert.equal(mongoLenses.length, 1);
-  assert.equal(mongoLenses[0].command.title, '$(play) Run in Database Studio');
+  assert.equal(mongoLenses.length, 2);
+  assert.equal(mongoLenses[0].command.title, '$(play) Run against Local SQLite');
+  assert.equal(
+    mongoLenses[1].command.title,
+    '$(warning) Change target connection (MongoDB detected)'
+  );
 
   // Non-DB file -> no lenses
   const tsDoc: any = {
@@ -207,6 +270,9 @@ test('SqlCodeLensProvider emits Run/Explain for SQL, Run-only for Redis/MongoDB,
     getText: () => 'export const x = 1;',
   };
   assert.deepEqual(provider.provideCodeLenses(tsDoc), []);
+
+  provider.dispose();
+  mssqlProvider.dispose();
 });
 
 test('resolveActiveSqlText prefers selection, then cursor statement (including Redis), then full text', () => {
@@ -356,16 +422,25 @@ test('SqlConnectionStatusBar shows non-blocking warning color on conflict, prior
   mock.commands.get('database-studio.runSqlFromFile')!('   ', '/repo/proc.sql', false);
   assert.equal(runs.length, 1);
 
-  // QuickPick sorts matching Oracle connection first and marks it recommended
+  // QuickPick sorts matching Oracle connection first, marks it recommended, and fires CodeLens refresh
+  let codeLensRefreshes = 0;
+  mock.getCodeLensProvider().onDidChangeCodeLenses(() => {
+    codeLensRefreshes += 1;
+  });
   mock.setQuickPickResult((items: any[]) => items[0]);
   await mock.commands.get('database-studio.selectSqlConnection')!();
   assert.equal(mock.getLastQuickPickItems()[0].connId, 'conn_oracle');
   assert.equal(mock.getLastQuickPickItems()[0].detail, 'Recommended for PL/SQL');
   assert.equal(storage.get(SQL_FILE_CONNECTION_KEY), 'conn_oracle');
+  assert.equal(codeLensRefreshes, 1);
 
-  // Warning cleared once matching connection is active
+  // Warning cleared once matching connection is active and CodeLens reflects new target
   assert.equal(mock.statusBarItem.backgroundColor, undefined);
   assert.equal(mock.statusBarItem.text, '$(database) DB Studio: Prod Oracle (PL/SQL)');
+  const updatedLenses = mock.getCodeLensProvider().provideCodeLenses(plsqlDoc) as any[];
+  assert.equal(updatedLenses[0].command.title, '$(play) Run against Prod Oracle');
+  assert.equal(updatedLenses[1].command.title, '$(database) Change target connection');
+  assert.equal(updatedLenses[2].command.title, '$(git-commit) Explain');
 
   // Cancel QuickPick keeps current selection
   mock.setQuickPickResult(undefined);
@@ -390,14 +465,16 @@ test('SqlConnectionStatusBar shows non-blocking warning color on conflict, prior
   mock.getChangeDocCb()!({ document: plsqlDoc });
   support.refreshStatusBar();
   assert.equal(mock.statusBarItem.visible, true);
+  assert.equal(codeLensRefreshes, 2);
 
   // Run active file command dispatches statement at cursor
   mock.commands.get('database-studio.runActiveSqlFile')!();
   assert.equal(runs[1].connId, 'conn_oracle');
   assert.equal(runs[1].title, 'proc.sql Results');
 
-  // Dispose status bar item
+  // Dispose status bar item and CodeLens provider
   context.subscriptions[0].dispose();
+  context.subscriptions[1].dispose();
   assert.equal(mock.statusBarItem.disposed, true);
 });
 
