@@ -44,6 +44,8 @@ const RPC_HANDLERS: Record<string, RpcHandlerFn> = {
     svc.introspectSchema(asOptionalString(msg.connectionId) ?? ''),
   getLiveConnectionPassword: (svc, msg) =>
     svc.getPassword(asOptionalString(msg.connectionId) ?? ''),
+  getLiveConnectionSshSecret: (svc, msg) =>
+    svc.getSshSecret(asOptionalString(msg.connectionId) ?? ''),
 };
 
 export async function tryHandleLiveRpcMessage(

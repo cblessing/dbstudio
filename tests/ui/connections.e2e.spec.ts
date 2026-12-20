@@ -457,4 +457,124 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
 
     expect(errors).toEqual([]);
   });
+
+  test('loads both DB and SSH secrets when editing bastion connection and refuses fake connected state on SCRAM save failure', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.addInitScript(() => {
+      interface MockMsg {
+        command?: string;
+        requestId?: string;
+        config?: unknown;
+        password?: string;
+        sshSecret?: string;
+        text?: string;
+      }
+      const mockWin = window as Window & {
+        __VSCODE_INITIAL_CONNECTIONS__?: unknown[];
+        __postedMessages?: MockMsg[];
+        __vscodeApi?: { postMessage: (msg: MockMsg) => void };
+      };
+      mockWin.__postedMessages = [];
+      let storedDbPwd = 'SavedDbPass!';
+      let storedSshPwd = 'SavedSshPass!';
+      mockWin.__VSCODE_INITIAL_CONNECTIONS__ = [
+        {
+          id: 'bastion_pg',
+          name: 'Local PostgreSQL (Bastion)',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 5432,
+          database: 'dbstudio',
+          username: 'postgres',
+          ssl: false,
+          ssh: { enabled: true, host: '127.0.0.1', port: 2222, username: 'bastion', authMethod: 'password' },
+          colorBadge: '#336791',
+          status: 'disconnected',
+          schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+        },
+      ];
+      mockWin.__vscodeApi = {
+        postMessage: (msg: MockMsg) => {
+          mockWin.__postedMessages?.push(msg);
+          const reply = (data: unknown) => {
+            setTimeout(() => {
+              window.postMessage(
+                { command: 'rpcResponse', requestId: msg.requestId, ok: true, data },
+                window.location.origin
+              );
+            }, 0);
+          };
+          if (msg.command === 'getLiveConnectionPassword') {
+            reply(storedDbPwd);
+          } else if (msg.command === 'getLiveConnectionSshSecret') {
+            reply(storedSshPwd);
+          } else if (msg.command === 'saveLiveConnection') {
+            if (msg.password) storedDbPwd = msg.password;
+            if (msg.sshSecret) storedSshPwd = msg.sshSecret;
+            reply(msg.config);
+          } else if (msg.command === 'testLiveConnection') {
+            if (msg.password === 'BAD_PW' || !storedDbPwd) {
+              reply({
+                success: false,
+                latencyMs: 0,
+                message: 'PostgreSQL requires a password for SCRAM authentication.',
+              });
+            } else {
+              reply({ success: true, latencyMs: 12, version: 'PostgreSQL 16', message: 'ok' });
+            }
+          } else if (msg.command === 'introspectLiveSchema') {
+            reply([{ name: 'customers', schema: 'public', rowCount: 10, columns: [] }]);
+          }
+        },
+      };
+    });
+
+    await page.goto('/');
+
+    // 1. Open Edit Connection Settings -> both DB password and SSH password load & reveal
+    await page.getByText('Local PostgreSQL (Bastion)').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Edit Connection Settings/i }).click();
+    const dialog = page.getByRole('dialog', { name: /Edit PostgreSQL Connection/i });
+    await expect(dialog).toBeVisible();
+
+    const dbPwdInput = dialog.getByLabel('Password', { exact: true });
+    const sshPwdInput = dialog.getByLabel('SSH Password', { exact: true });
+    await expect(dbPwdInput).toHaveValue('SavedDbPass!');
+    await expect(sshPwdInput).toHaveValue('SavedSshPass!');
+    await dialog.getByRole('button', { name: 'Show password' }).click();
+    await expect(dbPwdInput).toHaveAttribute('type', 'text');
+    await dialog.getByRole('button', { name: 'Show SSH Password' }).click();
+    await expect(sshPwdInput).toHaveAttribute('type', 'text');
+
+    // 2. Saving when verification fails (SCRAM) saves as Disconnected + posts VS Code error toast
+    await dbPwdInput.fill('BAD_PW');
+    await dialog.getByRole('button', { name: 'Connect and Save Database' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByLabel(/Local PostgreSQL \(Bastion\) status: Disconnected/i)).toBeVisible();
+
+    const errorToasts = await page.evaluate(() =>
+      ((window as Window & { __postedMessages?: Array<{ command?: string; text?: string }> }).__postedMessages || [])
+        .filter((m) => m.command === 'error')
+    );
+    expect(errorToasts.length).toBe(1);
+    expect(errorToasts[0].text).toContain('SCRAM authentication');
+
+    // 3. Editing with valid password and saving transitions to Connected with introspected tables
+    await page.getByText('Local PostgreSQL (Bastion)').first().click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Edit Connection Settings/i }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByLabel('Password', { exact: true }).fill('GoodDbPass!');
+    await dialog.getByRole('button', { name: 'Connect and Save Database' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByLabel(/Local PostgreSQL \(Bastion\) status: Connected/i)).toBeVisible();
+
+    await page.getByText('Local PostgreSQL (Bastion)').first().click();
+    await page.getByText('public', { exact: true }).first().click();
+    await page.getByText('Tables', { exact: true }).first().click();
+    await expect(page.getByText('customers', { exact: true }).first()).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
 });

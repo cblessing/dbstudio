@@ -137,3 +137,7 @@ export function introspectLiveSchema(connectionId: string): Promise<TableDefinit
 export function getLiveConnectionPassword(connectionId: string): Promise<string> {
   return invokeLiveRpc<string>('getLiveConnectionPassword', { connectionId }, 5000);
 }
+
+export function getLiveConnectionSshSecret(connectionId: string): Promise<string> {
+  return invokeLiveRpc<string>('getLiveConnectionSshSecret', { connectionId }, 5000);
+}

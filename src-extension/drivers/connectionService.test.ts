@@ -177,6 +177,40 @@ test('validateConnectionConfig validates SSH bastion settings and LiveConnection
     'BastionPass!'
   );
   assert.equal(secrets.storeMap.get('dbstudio.conn.conn_ssh_secret.sshSecret'), 'BastionPass!');
+  assert.equal(await service.getSshSecret('conn_ssh_secret'), 'BastionPass!');
+
+  // Fresh service simulating reload loads from SecretStorage once and caches in memory
+  let getCalls = 0;
+  const spyingSecrets = {
+    get: async (k: string) => {
+      getCalls += 1;
+      return secrets.storeMap.get(k);
+    },
+    store: (k: string, v: string) => secrets.store(k, v),
+    delete: (k: string) => secrets.delete(k),
+  };
+  const reloadedService = new LiveConnectionService(spyingSecrets);
+  assert.equal(await reloadedService.getPassword('conn_ssh_secret'), 'DbPass!');
+  assert.equal(await reloadedService.getPassword('conn_ssh_secret'), 'DbPass!');
+  assert.equal(await reloadedService.getSshSecret('conn_ssh_secret'), 'BastionPass!');
+  assert.equal(await reloadedService.getSshSecret('conn_ssh_secret'), 'BastionPass!');
+  assert.equal(getCalls, 2);
+
+  // Re-saving with empty password/sshSecret must preserve stored credentials
+  await reloadedService.saveConnection(
+    {
+      id: 'conn_ssh_secret',
+      type: 'postgres',
+      host: '10.0.0.5',
+      port: 5432,
+      ssh: { enabled: true, host: '127.0.0.1', port: 2222, username: 'bastion', authMethod: 'password' },
+    },
+    '',
+    ''
+  );
+  assert.equal(secrets.storeMap.get('dbstudio.conn.conn_ssh_secret.password'), 'DbPass!');
+  assert.equal(secrets.storeMap.get('dbstudio.conn.conn_ssh_secret.sshSecret'), 'BastionPass!');
+
   await service.deleteConnection('conn_ssh_secret');
   assert.equal(secrets.storeMap.has('dbstudio.conn.conn_ssh_secret.sshSecret'), false);
 });

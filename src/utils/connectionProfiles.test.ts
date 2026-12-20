@@ -5,6 +5,7 @@ import {
   disconnectConnectionProfile,
   exportConnectionProfiles,
   parseImportedConnectionProfiles,
+  persistAndVerifyLiveConnection,
   refreshLiveConnectionSchema,
   supportsErDiagram,
   getConsoleActionLabel,
@@ -291,6 +292,92 @@ test('disconnectConnectionProfile and connectConnectionProfile handle embedded, 
     };
     const refreshSoftErr = await refreshLiveConnectionSchema({ ...pgConn, status: 'connected' });
     assert.equal(refreshSoftErr, null);
+
+    // persistAndVerifyLiveConnection: success, test failure (SCRAM), test rejection, and introspect errors
+    const payload = {
+      id: pgConn.id,
+      type: pgConn.type,
+      host: pgConn.host,
+      port: pgConn.port,
+      database: pgConn.database,
+      username: pgConn.username,
+      ssl: false,
+      rejectUnauthorized: true,
+    };
+    const existingSchemas = [{ name: 'public', tables: [{ name: 'cached_tbl', rowCount: 1, columns: [] }], views: [], procedures: [] }];
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'saveLiveConnection') emitRpc(msg.requestId, true, msg.config);
+      else if (msg.command === 'testLiveConnection') emitRpc(msg.requestId, true, { success: true, latencyMs: 8.4, version: 'PG 16', message: 'ok' });
+      else if (msg.command === 'introspectLiveSchema') emitRpc(msg.requestId, true, [{ name: 'accounts', schema: 'public', rowCount: 2, columns: [] }]);
+    };
+    const savedOk = await persistAndVerifyLiveConnection(pgConn.id, payload, 'pw', '', 'public', existingSchemas);
+    assert.equal(savedOk.status, 'connected');
+    assert.equal(savedOk.pingMs, 8);
+    assert.equal(savedOk.version, 'PG 16');
+    assert.equal(typeof savedOk.lastVerifiedAt, 'number');
+    assert.equal(savedOk.warning, undefined);
+    assert.equal(savedOk.schemas[0].tables[0].name, 'accounts');
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'saveLiveConnection') emitRpc(msg.requestId, true, msg.config);
+      else if (msg.command === 'testLiveConnection') emitRpc(msg.requestId, true, { success: false, latencyMs: 0, message: 'PostgreSQL requires a password for SCRAM authentication.' });
+    };
+    const savedScram = await persistAndVerifyLiveConnection(pgConn.id, payload, '', '', 'public', existingSchemas);
+    assert.equal(savedScram.status, 'disconnected');
+    assert.equal(savedScram.pingMs, undefined);
+    assert.equal(savedScram.lastVerifiedAt, undefined);
+    assert.match(savedScram.warning ?? '', /SCRAM/i);
+    assert.deepEqual(savedScram.schemas, existingSchemas);
+
+    const savedNoExisting = await persistAndVerifyLiveConnection(pgConn.id, payload, '', '', 'public');
+    assert.equal(savedNoExisting.status, 'disconnected');
+    assert.equal(savedNoExisting.schemas[0].name, 'public');
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'saveLiveConnection') emitRpc(msg.requestId, true, msg.config);
+      else if (msg.command === 'testLiveConnection') {
+        queueMicrotask(() => {
+          for (const cb of listeners) {
+            cb({ origin: mockOrigin, data: { command: 'rpcResponse', requestId: msg.requestId, ok: false, error: 'SSH bastion unreachable' } });
+          }
+        });
+      }
+    };
+    const savedReject = await persistAndVerifyLiveConnection(pgConn.id, payload, '', '', 'public', existingSchemas);
+    assert.equal(savedReject.status, 'disconnected');
+    assert.match(savedReject.warning ?? '', /bastion unreachable/i);
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'saveLiveConnection') emitRpc(msg.requestId, true, msg.config);
+      else if (msg.command === 'testLiveConnection') emitRpc(msg.requestId, true, { success: true, latencyMs: 5, message: 'ok' });
+      else if (msg.command === 'introspectLiveSchema') {
+        queueMicrotask(() => {
+          for (const cb of listeners) {
+            cb({ origin: mockOrigin, data: { command: 'rpcResponse', requestId: msg.requestId, ok: false, error: 'connect ECONNREFUSED' } });
+          }
+        });
+      }
+    };
+    const savedIntrospectDrop = await persistAndVerifyLiveConnection(pgConn.id, payload, 'pw', '', 'public', existingSchemas);
+    assert.equal(savedIntrospectDrop.status, 'disconnected');
+    assert.match(savedIntrospectDrop.warning ?? '', /ECONNREFUSED/i);
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'saveLiveConnection') emitRpc(msg.requestId, true, msg.config);
+      else if (msg.command === 'testLiveConnection') emitRpc(msg.requestId, true, { success: true, latencyMs: 6, version: 'PG 16', message: 'ok' });
+      else if (msg.command === 'introspectLiveSchema') {
+        queueMicrotask(() => {
+          for (const cb of listeners) {
+            cb({ origin: mockOrigin, data: { command: 'rpcResponse', requestId: msg.requestId, ok: false, error: 'permission denied' } });
+          }
+        });
+      }
+    };
+    const savedIntrospectSoft = await persistAndVerifyLiveConnection(pgConn.id, payload, 'pw', '', 'public', existingSchemas);
+    assert.equal(savedIntrospectSoft.status, 'connected');
+    assert.equal(savedIntrospectSoft.warning, undefined);
+    assert.deepEqual(savedIntrospectSoft.schemas, existingSchemas);
 
     (globalThis as any).__vscodeApi.postMessage = prevPost;
   } finally {

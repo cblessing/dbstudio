@@ -7,6 +7,7 @@ import {
 } from '../types/database';
 import { DATABASE_DRIVERS } from '../engine/sqlEngineCore';
 import {
+  LiveConnectionPayload,
   introspectLiveSchema,
   isNetworkDatabaseType,
   isVsCodeWebview,
@@ -276,4 +277,98 @@ export async function registerImportedLiveConnections(
     if (!isNetworkDatabaseType(conn.type)) continue;
     await saveLiveConnection(toLiveConnectionPayload(conn), '').catch(() => {});
   }
+}
+
+export interface LiveSaveVerificationResult {
+  status: 'connected' | 'disconnected';
+  pingMs?: number;
+  version?: string;
+  lastVerifiedAt?: number;
+  schemas: SchemaDefinition[];
+  warning?: string;
+}
+
+function disconnectedSaveResult(
+  fallbackSchemas: SchemaDefinition[],
+  warning: string
+): LiveSaveVerificationResult {
+  return {
+    status: 'disconnected',
+    pingMs: undefined,
+    lastVerifiedAt: undefined,
+    schemas: fallbackSchemas,
+    warning,
+  };
+}
+
+async function introspectAfterVerifiedTest(
+  connId: string,
+  latencyMs: number,
+  version: string | undefined,
+  fallbackSchemaName: string,
+  fallbackSchemas: SchemaDefinition[],
+  existingSchemas?: SchemaDefinition[]
+): Promise<LiveSaveVerificationResult> {
+  const pingMs = Math.max(1, Math.round(latencyMs));
+  try {
+    const liveTables = await introspectLiveSchema(connId);
+    return {
+      status: 'connected',
+      pingMs,
+      version,
+      lastVerifiedAt: Date.now(),
+      schemas: groupTablesIntoSchemas(liveTables, fallbackSchemaName, existingSchemas),
+    };
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    if (isConnectionTransportError(errMsg)) {
+      return disconnectedSaveResult(fallbackSchemas, errMsg);
+    }
+    return {
+      status: 'connected',
+      pingMs,
+      version,
+      lastVerifiedAt: Date.now(),
+      schemas: fallbackSchemas,
+    };
+  }
+}
+
+export async function persistAndVerifyLiveConnection(
+  connId: string,
+  payload: LiveConnectionPayload,
+  password: string,
+  sshSecret: string,
+  fallbackSchemaName: string,
+  existingSchemas?: SchemaDefinition[]
+): Promise<LiveSaveVerificationResult> {
+  await saveLiveConnection(payload, password, sshSecret);
+  const fallbackSchemas =
+    existingSchemas && existingSchemas.length > 0
+      ? existingSchemas
+      : [{ name: fallbackSchemaName, tables: [], views: [], procedures: [] }];
+
+  let testRes;
+  try {
+    testRes = await testLiveConnection(payload, password, sshSecret);
+  } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    return disconnectedSaveResult(fallbackSchemas, errMsg || 'Connection test failed.');
+  }
+
+  if (!testRes.success) {
+    return disconnectedSaveResult(
+      fallbackSchemas,
+      testRes.message || 'Connection test failed.'
+    );
+  }
+
+  return introspectAfterVerifiedTest(
+    connId,
+    testRes.latencyMs,
+    testRes.version,
+    fallbackSchemaName,
+    fallbackSchemas,
+    existingSchemas
+  );
 }

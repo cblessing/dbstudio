@@ -45,6 +45,7 @@ test('tryHandleLiveRpcMessage dispatches all RPC commands and sanitizes errors',
     },
     introspectSchema: async () => [{ name: 'users', rowCount: 1, columns: [] }],
     getPassword: async () => 'pw123',
+    getSshSecret: async () => 'ssh123',
   };
 
   await tryHandleLiveRpcMessage(mockService, webview, {
@@ -82,16 +83,22 @@ test('tryHandleLiveRpcMessage dispatches all RPC commands and sanitizes errors',
     connectionId: 'c1',
   });
   await tryHandleLiveRpcMessage(mockService, webview, {
+    command: 'getLiveConnectionSshSecret',
+    requestId: 'r6b',
+    connectionId: 'c1',
+  });
+  await tryHandleLiveRpcMessage(mockService, webview, {
     command: 'executeLiveQuery',
     requestId: 'r7',
     connectionId: 'c1',
     query: 'FAIL',
   });
 
-  assert.equal(sent.length, 7);
+  assert.equal(sent.length, 8);
   assert.equal(sent[0].ok, true);
   assert.equal(sent[2].data.deleted, true);
   assert.equal(sent[5].data, 'pw123');
-  assert.equal(sent[6].ok, false);
-  assert.ok(!sent[6].error.includes('secret'), 'error should be sanitized');
+  assert.equal(sent[6].data, 'ssh123');
+  assert.equal(sent[7].ok, false);
+  assert.ok(!sent[7].error.includes('secret'), 'error should be sanitized');
 });

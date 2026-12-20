@@ -10,6 +10,7 @@ import {
   executeLiveQuery,
   introspectLiveSchema,
   getLiveConnectionPassword,
+  getLiveConnectionSshSecret,
   LiveConnectionPayload,
 } from './liveBridge';
 
@@ -65,6 +66,7 @@ test('liveBridge RPC helpers reject cleanly when VS Code bridge is unavailable',
     delete g.__vscodeApi;
     delete g.acquireVsCodeApi;
     await assert.rejects(() => deleteLiveConnection('conn_pg_1'), /unavailable/i);
+    await assert.rejects(() => getLiveConnectionSshSecret('conn_pg_1'), /unavailable/i);
   } finally {
     g.__vscodeApi = origApi;
     g.acquireVsCodeApi = origAcquire;
@@ -141,8 +143,11 @@ test('liveBridge dispatches all RPC commands, ignores untrusted origins, and res
     const pRes: any = await getLiveConnectionPassword('conn_pg_1');
     assert.equal(pRes.echo, 'getLiveConnectionPassword');
 
+    const sshRes: any = await getLiveConnectionSshSecret('conn_pg_1');
+    assert.equal(sshRes.echo, 'getLiveConnectionSshSecret');
+
     await assert.rejects(() => getLiveConnectionPassword('fail_id'), /Secret not found/);
-    assert.equal(posted.length, 7);
+    assert.equal(posted.length, 8);
   } finally {
     g.__vscodeApi = origApi;
     g.window = origWindow;

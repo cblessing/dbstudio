@@ -6,13 +6,16 @@ import {
   SshTunnelConfig,
 } from '../../types/database';
 import { DATABASE_DRIVERS, buildDefaultSchemaForType } from '../../engine/sqlEngineCore';
-import { groupTablesIntoSchemas } from '../../utils/connectionProfiles';
+import {
+  LiveSaveVerificationResult,
+  persistAndVerifyLiveConnection,
+} from '../../utils/connectionProfiles';
+import { postVsCodeMessage } from '../../utils/exportData';
 import {
   isNetworkDatabaseType,
   testLiveConnection,
-  saveLiveConnection,
-  introspectLiveSchema,
   getLiveConnectionPassword,
+  getLiveConnectionSshSecret,
   LiveConnectionPayload,
 } from '../../utils/liveBridge';
 import { ParsedConnectionUri } from '../../utils/connectionUri';
@@ -136,43 +139,41 @@ function buildLivePayload(connId: string, form: ConnectionFormState): LiveConnec
   };
 }
 
+function resolveSavedStatusFields(
+  editing: DatabaseConnection | null,
+  testStatus: TestConnectionStatus | null,
+  driverName: string,
+  schemas: DatabaseConnection['schemas'],
+  verification?: LiveSaveVerificationResult
+) {
+  const baseVersion = editing?.version ?? driverName;
+  if (verification) {
+    return { status: verification.status, pingMs: verification.pingMs, version: verification.version ?? baseVersion, lastVerifiedAt: verification.lastVerifiedAt, schemas: verification.schemas };
+  }
+  return { status: 'connected' as const, pingMs: testStatus?.latencyMs ?? editing?.pingMs ?? 1.2, version: baseVersion, lastVerifiedAt: undefined, schemas };
+}
+
 function buildSavedConnectionRecord(
   connId: string,
   form: ConnectionFormState,
   editing: DatabaseConnection | null,
   testStatus: TestConnectionStatus | null,
-  schemas: DatabaseConnection['schemas']
+  schemas: DatabaseConnection['schemas'],
+  verification?: LiveSaveVerificationResult
 ): DatabaseConnection {
+  const { selectedDriver: driver } = form;
   return {
-    id: connId,
-    name: form.connectionName || `${form.selectedDriver.name} Connection`,
-    type: form.selectedDriver.id,
-    host: form.host,
-    port: form.port,
-    database: form.database || form.selectedDriver.id,
-    username: form.username,
-    ssl: form.ssl,
-    rejectUnauthorized: !form.allowSelfSigned,
-    ssh: buildSshConfigFromForm(form),
-    colorBadge: form.colorBadge || form.selectedDriver.color,
-    status: 'connected',
-    pingMs: testStatus?.latencyMs ?? editing?.pingMs ?? 1.2,
-    version: editing?.version ?? form.selectedDriver.name,
-    lastVerifiedAt: Date.now(),
-    schemas,
+    id: connId, name: form.connectionName || `${driver.name} Connection`, type: driver.id, host: form.host, port: form.port,
+    database: form.database || driver.id, username: form.username, ssl: form.ssl, rejectUnauthorized: !form.allowSelfSigned,
+    ssh: buildSshConfigFromForm(form), colorBadge: form.colorBadge || driver.color,
+    ...resolveSavedStatusFields(editing, testStatus, driver.name, schemas, verification),
   };
 }
 
-async function persistLiveConnectionAndSchema(
-  connId: string,
-  payload: LiveConnectionPayload,
-  password: string,
-  sshSecret: string
-): Promise<DatabaseConnection['schemas']> {
-  await saveLiveConnection(payload, password, sshSecret);
-  const liveTables = await introspectLiveSchema(connId).catch(() => []);
-  const fallbackName = defaultSchemaNameFor(payload.type, payload.database);
-  return groupTablesIntoSchemas(liveTables, fallbackName);
+function resolveFallbackSchemas(editing: DatabaseConnection | null, isNetwork: boolean, driverId: DatabaseType, db: string): DatabaseConnection['schemas'] {
+  if (editing) return editing.schemas;
+  if (isNetwork) return [{ name: defaultSchemaNameFor(driverId, db), tables: [], views: [], procedures: [] }];
+  return [buildDefaultSchemaForType(driverId)];
 }
 
 function mergeParsedUriIntoForm(
@@ -328,6 +329,13 @@ export const NewConnectionModal: React.FC<NewConnectionModalProps> = ({
         if (active && saved) setForm((prev) => (prev.password ? prev : { ...prev, password: saved }));
       })
       .catch(() => {});
+    if (editingConnection.ssh?.enabled) {
+      void getLiveConnectionSshSecret(editingConnection.id)
+        .then((saved) => {
+          if (active && saved) setForm((prev) => (prev.sshSecret ? prev : { ...prev, sshSecret: saved }));
+        })
+        .catch(() => {});
+    }
     return () => {
       active = false;
     };
@@ -346,19 +354,8 @@ export const NewConnectionModal: React.FC<NewConnectionModalProps> = ({
 
   const updateForm = (patch: Partial<ConnectionFormState>) => setForm((prev) => ({ ...prev, ...patch }));
   const isNetworkDriver = isNetworkDatabaseType(form.selectedDriver.id);
-
   const handleSelectDriver = (driver: DatabaseDriverInfo) => {
-    updateForm({
-      selectedDriver: driver,
-      connectionName: driver.name,
-      port: driver.defaultPort,
-      username: DEFAULT_USERNAMES[driver.id] ?? '',
-      ssl: driver.defaultPort > 0,
-      allowSelfSigned: false,
-      database: '',
-      colorBadge: driver.color,
-      step: 'configure',
-    });
+    updateForm({ selectedDriver: driver, connectionName: driver.name, port: driver.defaultPort, username: DEFAULT_USERNAMES[driver.id] ?? '', ssl: driver.defaultPort > 0, allowSelfSigned: false, database: '', colorBadge: driver.color, step: 'configure' });
     setTestStatus(null);
   };
 
@@ -392,19 +389,15 @@ export const NewConnectionModal: React.FC<NewConnectionModalProps> = ({
     setIsSaving(true);
 
     const connId = editingConnection ? editingConnection.id : `conn_${Date.now()}_${form.selectedDriver.id}`;
-    let schemas: DatabaseConnection['schemas'] = editingConnection
-      ? editingConnection.schemas
-      : isNetworkDriver
-      ? [{ name: defaultSchemaNameFor(form.selectedDriver.id, form.database), tables: [], views: [], procedures: [] }]
-      : [buildDefaultSchemaForType(form.selectedDriver.id)];
+    const schemas = resolveFallbackSchemas(editingConnection, isNetworkDriver, form.selectedDriver.id, form.database);
 
+    let verification: LiveSaveVerificationResult | undefined;
     if (isNetworkDriver) {
       try {
-        schemas = await persistLiveConnectionAndSchema(
-          connId,
-          buildLivePayload(connId, form),
-          form.password,
-          form.sshSecret
+        const payload = buildLivePayload(connId, form);
+        verification = await persistAndVerifyLiveConnection(
+          connId, payload, form.password, form.sshSecret,
+          defaultSchemaNameFor(payload.type, payload.database), editingConnection?.schemas
         );
       } catch (err) {
         setTestStatus({ testing: false, success: false, message: err instanceof Error ? err.message : String(err) });
@@ -413,15 +406,20 @@ export const NewConnectionModal: React.FC<NewConnectionModalProps> = ({
       }
     }
 
-    onAddConnection(buildSavedConnectionRecord(connId, form, editingConnection, testStatus, schemas));
+    const savedRecord = buildSavedConnectionRecord(connId, form, editingConnection, testStatus, schemas, verification);
+    if (verification?.warning) {
+      postVsCodeMessage({ command: 'error', text: `Saved "${savedRecord.name}" as disconnected: ${verification.warning}` });
+    }
+    onAddConnection(savedRecord);
     setIsSaving(false);
     onClose();
   };
 
-  const resolveSavedPassword = async (): Promise<string> => {
-    if (!editingConnection) return '';
-    return getLiveConnectionPassword(editingConnection.id).catch(() => '');
-  };
+  const resolveSavedPassword = async (): Promise<string> =>
+    editingConnection ? getLiveConnectionPassword(editingConnection.id).catch(() => '') : '';
+
+  const resolveSavedSshSecret = async (): Promise<string> =>
+    editingConnection ? getLiveConnectionSshSecret(editingConnection.id).catch(() => '') : '';
 
   const filteredDrivers = filterDriversByQuery(DATABASE_DRIVERS, categoryFilter, searchQuery);
 
@@ -482,6 +480,7 @@ export const NewConnectionModal: React.FC<NewConnectionModalProps> = ({
             onChangeDriver={() => updateForm({ step: 'pick' })}
             onApplyUri={(parsed) => setForm((prev) => mergeParsedUriIntoForm(prev, parsed))}
             onResolveSavedPassword={resolveSavedPassword}
+            onResolveSavedSshSecret={resolveSavedSshSecret}
           />
         )}
 

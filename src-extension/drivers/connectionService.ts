@@ -103,6 +103,10 @@ export class LiveConnectionService {
     return this.resolveSecret(connectionId, this.sessionPasswords, secretKeyFor);
   }
 
+  public async getSshSecret(connectionId: string): Promise<string> {
+    return this.resolveSecret(connectionId, this.sessionSshSecrets, sshSecretKeyFor);
+  }
+
   private async resolveSecret(
     connectionId: string,
     cache: Map<string, string>,
@@ -112,7 +116,11 @@ export class LiveConnectionService {
     if (typeof override === 'string' && override.length > 0) return override;
     const cached = cache.get(connectionId);
     if (cached) return cached;
-    return (await this.secrets.get(keyFn(connectionId))) ?? '';
+    const stored = (await this.secrets.get(keyFn(connectionId))) ?? '';
+    if (stored.length > 0) {
+      cache.set(connectionId, stored);
+    }
+    return stored;
   }
 
   public async testConnection(

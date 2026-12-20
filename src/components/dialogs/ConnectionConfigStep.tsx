@@ -95,6 +95,7 @@ export function ConnectionConfigStep({
   onChangeDriver,
   onApplyUri,
   onResolveSavedPassword,
+  onResolveSavedSshSecret,
 }: {
   form: ConnectionFormState;
   isEditing: boolean;
@@ -103,6 +104,7 @@ export function ConnectionConfigStep({
   onChangeDriver: () => void;
   onApplyUri: (parsed: ParsedConnectionUri) => void;
   onResolveSavedPassword?: () => Promise<string>;
+  onResolveSavedSshSecret?: () => Promise<string>;
 }) {
   const [openSections, setOpenSections] = useState({
     general: true,
@@ -146,9 +148,11 @@ export function ConnectionConfigStep({
 
           <SshTunnelCard
             form={form}
+            isEditing={isEditing}
             isOpen={openSections.ssh}
             onToggle={() => toggleSection('ssh')}
             onChange={onChange}
+            onResolveSavedSshSecret={onResolveSavedSshSecret}
           />
         </>
       ) : (

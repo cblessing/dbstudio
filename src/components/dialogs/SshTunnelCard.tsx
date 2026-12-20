@@ -18,14 +18,26 @@ function SshSecretInput({
   value,
   placeholder,
   onChange,
+  onResolveSavedSshSecret,
 }: {
   id: string;
   label: string;
   value: string;
   placeholder: string;
   onChange: (val: string) => void;
+  onResolveSavedSshSecret?: () => Promise<string>;
 }) {
   const [visible, setVisible] = useState(false);
+
+  const handleToggleVisible = async () => {
+    const nextVisible = !visible;
+    if (nextVisible && !value && onResolveSavedSshSecret) {
+      const saved = await onResolveSavedSshSecret();
+      if (saved) onChange(saved);
+    }
+    setVisible(nextVisible);
+  };
+
   return (
     <div>
       <label htmlFor={id} className="block text-[#a1a1aa] mb-1 font-medium">
@@ -43,7 +55,7 @@ function SshSecretInput({
         />
         <button
           type="button"
-          onClick={() => setVisible((prev) => !prev)}
+          onClick={handleToggleVisible}
           aria-label={visible ? `Hide ${label}` : `Show ${label}`}
           className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#8e8e93] hover:text-white rounded"
         >
@@ -56,10 +68,14 @@ function SshSecretInput({
 
 function SshAuthDetails({
   form,
+  isEditing,
   onChange,
+  onResolveSavedSshSecret,
 }: {
   form: ConnectionFormState;
+  isEditing?: boolean;
   onChange: (patch: Partial<ConnectionFormState>) => void;
+  onResolveSavedSshSecret?: () => Promise<string>;
 }) {
   if (form.sshAuthMethod === 'agent') {
     return (
@@ -79,8 +95,9 @@ function SshAuthDetails({
         id="ssh_pwd_input"
         label="SSH Password"
         value={form.sshSecret}
-        placeholder="Enter bastion SSH password"
+        placeholder={isEditing ? 'Leave blank to keep saved SSH password' : 'Enter bastion SSH password'}
         onChange={(sshSecret) => onChange({ sshSecret })}
+        onResolveSavedSshSecret={onResolveSavedSshSecret}
       />
     );
   }
@@ -107,6 +124,7 @@ function SshAuthDetails({
         value={form.sshSecret}
         placeholder="Leave blank if key has no passphrase"
         onChange={(sshSecret) => onChange({ sshSecret })}
+        onResolveSavedSshSecret={onResolveSavedSshSecret}
       />
     </div>
   );
@@ -114,14 +132,18 @@ function SshAuthDetails({
 
 export function SshTunnelCard({
   form,
+  isEditing,
   isOpen,
   onToggle,
   onChange,
+  onResolveSavedSshSecret,
 }: {
   form: ConnectionFormState;
+  isEditing?: boolean;
   isOpen: boolean;
   onToggle: () => void;
   onChange: (patch: Partial<ConnectionFormState>) => void;
+  onResolveSavedSshSecret?: () => Promise<string>;
 }) {
   const badge = form.sshEnabled
     ? form.sshHost
@@ -235,7 +257,12 @@ export function SshTunnelCard({
             </div>
           </div>
 
-          <SshAuthDetails form={form} onChange={onChange} />
+          <SshAuthDetails
+            form={form}
+            isEditing={isEditing}
+            onChange={onChange}
+            onResolveSavedSshSecret={onResolveSavedSshSecret}
+          />
         </div>
       )}
     </CollapsibleCard>

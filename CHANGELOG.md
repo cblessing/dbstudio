@@ -2,6 +2,14 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.5.4] - Pre-Release
+
+### Fixed
+- **Credential Loading & Honest Save Verification**:
+  - Added `getSshSecret` / `getLiveConnectionSshSecret` RPC and updated **Edit Connection Settings** so saved SSH bastion passwords and key passphrases pre-load and reveal cleanly alongside the DB password.
+  - Cached secrets loaded from VS Code `SecretStorage` inside `LiveConnectionService` so repeated queries avoid unnecessary keychain reads while still preserving existing secrets when saving blank fields.
+  - Replaced `persistLiveConnectionAndSchema`'s silent failure swallow with `persistAndVerifyLiveConnection`, which tests connectivity on Save: failed auth/SCRAM/network tests now save the connection as **`disconnected`** and show an error notification instead of falsely displaying **`connected`** with empty schemas.
+
 ## [1.5.3] - Pre-Release
 
 ### Added
