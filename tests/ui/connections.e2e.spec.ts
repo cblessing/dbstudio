@@ -577,4 +577,49 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
 
     expect(errors).toEqual([]);
   });
+
+  test('scrolls connection test result banner into view inside a short scrollable modal', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.setViewportSize({ width: 1024, height: 520 });
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'New Database Connection' }).click();
+    await page.getByRole('dialog', { name: 'Create New Database Connection' }).getByText('PostgreSQL', { exact: true }).click();
+    const pgDialog = page.getByRole('dialog', { name: 'Configure PostgreSQL' });
+    await expect(pgDialog).toBeVisible();
+
+    // Expand SSH Tunnel and toggle it on so the modal body overflows vertically
+    await pgDialog.getByRole('button', { name: /SSH Tunnel/i }).click();
+    await pgDialog.getByRole('switch', { name: /Use SSH Tunnel/i }).click();
+
+    const scrollContainer = pgDialog.locator('div.overflow-y-auto').first();
+    await scrollContainer.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const scrollInfo = await scrollContainer.evaluate((el) => ({
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(scrollInfo.scrollHeight).toBeGreaterThan(scrollInfo.clientHeight);
+
+    await pgDialog.getByRole('button', { name: 'Test Database Connection' }).click();
+    const statusBanner = pgDialog.getByRole('status');
+    await expect(statusBanner).toBeVisible();
+
+    await expect
+      .poll(async () => {
+        const containerBox = await scrollContainer.boundingBox();
+        const bannerBox = await statusBanner.boundingBox();
+        if (!containerBox || !bannerBox) return false;
+        return (
+          bannerBox.y >= containerBox.y - 2 &&
+          bannerBox.y + bannerBox.height <= containerBox.y + containerBox.height + 2
+        );
+      })
+      .toBe(true);
+
+    expect(errors).toEqual([]);
+  });
 });

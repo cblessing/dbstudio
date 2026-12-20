@@ -2,6 +2,11 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.5.5] - Pre-Release
+
+### Fixed
+- **Connection Test Result Auto-Scroll**: Clicking **Test** in the connection editor modal now automatically scrolls the status banner into view when a test starts or finishes so results are no longer hidden below the fold on long forms (such as SSH bastion configurations).
+
 ## [1.5.4] - Pre-Release
 
 ### Fixed

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertCircle, RefreshCw, Server } from 'lucide-react';
 import { ParsedConnectionUri } from '../../utils/connectionUri';
 import { isNetworkDatabaseType } from '../../utils/liveBridge';
@@ -112,6 +112,13 @@ export function ConnectionConfigStep({
     security: true,
     ssh: form.sshEnabled,
   });
+  const statusRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (testStatus && statusRef.current) {
+      statusRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [testStatus]);
 
   const toggleSection = (key: keyof typeof openSections) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -165,7 +172,7 @@ export function ConnectionConfigStep({
       )}
 
       {testStatus && (
-        <div className="p-3">
+        <div ref={statusRef} className="p-3">
           <TestStatusBanner status={testStatus} />
         </div>
       )}
