@@ -87,13 +87,16 @@ async function withRedisClient<T>(
     tls: config.ssl ? { rejectUnauthorized: config.rejectUnauthorized } : undefined,
     connectTimeout: config.timeoutMs ?? 10000,
     maxRetriesPerRequest: 1,
+    retryStrategy: () => null,
     lazyConnect: true,
   });
-  await client.connect();
+  client.on('error', () => {});
   try {
+    await client.connect();
     return await fn(client);
   } finally {
-    await client.quit().catch(() => client.disconnect());
+    await client.quit().catch(() => {});
+    client.disconnect();
   }
 }
 

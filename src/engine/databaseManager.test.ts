@@ -723,3 +723,83 @@ test('embedded databaseManager isolates mutations per connectionId', async () =>
   assert.equal(resA.rows[0]?.first_name, 'OnlyInConnA');
   assert.notEqual(resB.rows[0]?.first_name, 'OnlyInConnA');
 });
+
+test('compiled out/extension.js loads all 8 live drivers cleanly without node_modules', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const mod = await import('node:module');
+  const require = mod.createRequire(import.meta.url);
+  const CjsModule = mod.default as any;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbstudio-isolated-bundle-'));
+  const copiedExtPath = path.join(tmpDir, 'extension.js');
+  const copiedPkgPath = path.join(tmpDir, 'package.json');
+  fs.copyFileSync(path.resolve(process.cwd(), 'out/extension.js'), copiedExtPath);
+  fs.copyFileSync(path.resolve(process.cwd(), 'out/package.json'), copiedPkgPath);
+
+  const vscodeMock = {
+    ViewColumn: { One: 1, Beside: -2 },
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    commands: { registerCommand: () => ({ dispose: () => {} }) },
+    window: { activeTextEditor: undefined },
+    workspace: { fs: {} },
+  };
+  const origLoad = CjsModule._load;
+  CjsModule._load = function (request: string, parent: any, isMain: boolean) {
+    if (request === 'vscode') return vscodeMock;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  try {
+    delete require.cache[copiedExtPath];
+    const ext = require(copiedExtPath);
+    const mem = new Map<string, string>();
+    const service = new ext.LiveConnectionService({
+      get: async (k: string) => mem.get(k),
+      store: async (k: string, v: string) => {
+        mem.set(k, v);
+      },
+      delete: async (k: string) => {
+        mem.delete(k);
+      },
+    });
+
+    const driverTypes = [
+      'postgres',
+      'mysql',
+      'mariadb',
+      'sqlserver',
+      'oracle',
+      'clickhouse',
+      'mongodb',
+      'redis',
+    ] as const;
+
+    for (const type of driverTypes) {
+      const res = await service.testConnection(
+        {
+          id: `iso_${type}`,
+          type,
+          host: '127.0.0.1',
+          port: 1,
+          database: 'dbstudio',
+          username: 'tester',
+          ssl: false,
+          rejectUnauthorized: true,
+          timeoutMs: 500,
+        },
+        'not-a-real-password'
+      );
+      assert.equal(res.success, false, `${type} should fail to connect to closed port 1`);
+      assert.doesNotMatch(
+        res.message,
+        /could not be loaded|Cannot find module/i,
+        `${type} driver failed to load from isolated bundle: ${res.message}`
+      );
+    }
+  } finally {
+    CjsModule._load = origLoad;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

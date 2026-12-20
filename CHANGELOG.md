@@ -14,6 +14,10 @@ All notable changes to **Database Studio** will be documented in this file.
   - Reuses a side-by-side results panel (`ViewColumn.Beside`) when running or explaining statements from database script files.
   - Added context-aware **Connect / Disconnect** hover icon buttons on root connection rows (with a visible spinner while connecting) and corresponding **Connect** / **Disconnect** actions in the connection right-click context menu, with inline error banners (including an **Edit Settings** action) and VS Code error notifications when a connection attempt fails.
 
+### Fixed
+- **SQL Server (`mssql`) Loading in Packaged VSIX**: Replaced the externalized `@azure/identity` require inside `tedious` with a lightweight build-time stub so SQL Server connections work without `node_modules/` in installed VSIX packages.
+- **Redis Failed-Connection Cleanup**: Disabled infinite `ioredis` retries (`retryStrategy: () => null`), attached an error listener, and moved `connect()` inside `try/finally` so failed Redis connects close cleanly without leaking sockets or unhandled error events.
+
 ## [1.4.0] - Stable Release
 
 Promotes all verified features and hardening from the `1.3.0` pre-release channel.
