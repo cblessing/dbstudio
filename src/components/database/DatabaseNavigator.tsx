@@ -195,14 +195,12 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
 
   const handleConnectSingle = async (connId: string) => {
     if (!onConnectConnection) return;
-    setExpandedConnections((prev) => ({ ...prev, [connId]: true }));
     onSelectConnection(connId);
     await onConnectConnection(connId);
   };
 
   const handleDisconnectSingle = (connId: string) => {
     if (!onDisconnectConnection) return;
-    setExpandedConnections((prev) => ({ ...prev, [connId]: false }));
     onDisconnectConnection(connId);
   };
 
