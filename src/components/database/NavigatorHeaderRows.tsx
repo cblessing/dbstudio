@@ -244,15 +244,10 @@ export function ConnectionTreeHeader({
       </div>
 
       <div className="flex items-center gap-1 ml-1 shrink-0">
-        <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot.className}`}
-          title={dot.title}
-          aria-label={`${conn.name} status: ${dot.title}`}
-        />
         <div
           className={
             isConnected
-              ? 'opacity-0 group-hover:opacity-100 flex items-center'
+              ? 'w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 flex items-center'
               : 'opacity-100 flex items-center'
           }
         >
@@ -262,7 +257,7 @@ export function ConnectionTreeHeader({
             onDisconnect={onDisconnectConnection}
           />
         </div>
-        <div className="opacity-0 group-hover:opacity-100 flex items-center gap-1">
+        <div className="w-0 overflow-hidden opacity-0 group-hover:w-auto group-hover:overflow-visible group-hover:opacity-100 focus-within:w-auto focus-within:overflow-visible focus-within:opacity-100 flex items-center gap-1">
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -300,6 +295,11 @@ export function ConnectionTreeHeader({
             <Trash2 className="w-3 h-3" />
           </button>
         </div>
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot.className}`}
+          title={dot.title}
+          aria-label={`${conn.name} status: ${dot.title}`}
+        />
       </div>
     </div>
   );
