@@ -5,6 +5,7 @@ import {
   disconnectConnectionProfile,
   exportConnectionProfiles,
   parseImportedConnectionProfiles,
+  refreshLiveConnectionSchema,
   supportsErDiagram,
   getConsoleActionLabel,
   groupTablesIntoSchemas,
@@ -246,6 +247,51 @@ test('disconnectConnectionProfile and connectConnectionProfile handle embedded, 
     const liveReject = await connectConnectionProfile(pgConn);
     assert.equal(liveReject.connection.status, 'disconnected');
     assert.equal(liveReject.error, 'Auth timeout');
+
+    // refreshLiveConnectionSchema: success sets lastVerifiedAt, transport error disconnects, non-transport returns null
+    assert.equal(await refreshLiveConnectionSchema(sqliteConn), null);
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'introspectLiveSchema') {
+        emitRpc(msg.requestId, true, [{ name: 'orders', schema: 'public', rowCount: 3, columns: [] }]);
+      }
+    };
+    const refreshed = await refreshLiveConnectionSchema(pgConn);
+    assert.equal(refreshed?.status, 'connected');
+    assert.equal(typeof refreshed?.lastVerifiedAt, 'number');
+    assert.equal(refreshed?.schemas[0].tables[0].name, 'orders');
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'introspectLiveSchema') {
+        queueMicrotask(() => {
+          for (const cb of listeners) {
+            cb({
+              origin: mockOrigin,
+              data: { command: 'rpcResponse', requestId: msg.requestId, ok: false, error: 'connect ECONNREFUSED' },
+            });
+          }
+        });
+      }
+    };
+    const refreshDrop = await refreshLiveConnectionSchema({ ...pgConn, status: 'connected', lastVerifiedAt: Date.now() });
+    assert.equal(refreshDrop?.status, 'disconnected');
+    assert.equal(refreshDrop?.lastVerifiedAt, undefined);
+
+    (globalThis as any).__vscodeApi.postMessage = (msg: any) => {
+      if (msg.command === 'introspectLiveSchema') {
+        queueMicrotask(() => {
+          for (const cb of listeners) {
+            cb({
+              origin: mockOrigin,
+              data: { command: 'rpcResponse', requestId: msg.requestId, ok: false, error: 'permission denied for view' },
+            });
+          }
+        });
+      }
+    };
+    const refreshSoftErr = await refreshLiveConnectionSchema({ ...pgConn, status: 'connected' });
+    assert.equal(refreshSoftErr, null);
+
     (globalThis as any).__vscodeApi.postMessage = prevPost;
   } finally {
     (globalThis as any).window = origWindow;

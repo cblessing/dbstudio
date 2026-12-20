@@ -18,6 +18,7 @@ import { generateDropTableSql, generateTruncateTableSql, generateDropColumnSql }
 import { downloadFile, postVsCodeMessage } from './utils/exportData';
 import { buildLiveTableFetchSql } from './utils/navigatorObjects';
 import { executeLiveQuery, isNetworkDatabaseType, shouldBroadcastEmbeddedMutation } from './utils/liveBridge';
+import { updateConnectionListHealth } from './utils/connectionHealth';
 import { useConnectionActions } from './hooks/useConnectionActions';
 import {
   VsCodeViewMode,
@@ -106,6 +107,13 @@ export default function App() {
     });
   };
 
+  const recordLiveQueryOutcome = (connId: string, outcome: { error?: string; executionTimeMs?: number }) =>
+    setConnections((prev) => {
+      const { connections: next, changed } = updateConnectionListHealth(prev, connId, outcome);
+      if (changed) broadcastConnectionsUpdate(next);
+      return next;
+    });
+
   const activeConnection = findConnectionOrFallback(connections, activeConnectionId, connections[0] ?? null);
   const activeTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
   const tabConnection = findConnectionOrFallback(connections, activeTab.connectionId, activeConnection);
@@ -186,9 +194,11 @@ export default function App() {
     const timestamp = new Date().toLocaleTimeString();
 
     try {
-      const rawRes = isNetworkDatabaseType(targetConn.type)
+      const isLive = isNetworkDatabaseType(targetConn.type);
+      const rawRes = isLive
         ? await executeLiveQuery(targetConn.id, query, options)
         : await databaseManager.executeQuery(query, { ...options, connectionId: targetConn.id });
+      if (isLive) recordLiveQueryOutcome(targetConn.id, rawRes);
       const res = withFallbackExplain(rawRes, query, options?.explain);
       setExecutionStats({ lastTimeMs: res.executionTimeMs, rowCount: res.rowCount, isExecuting: false });
       setExecutionLogs((prev) => [
@@ -202,6 +212,7 @@ export default function App() {
     } catch (err: unknown) {
       setExecutionStats((prev) => ({ ...prev, isExecuting: false }));
       const errText = err instanceof Error ? err.message : String(err);
+      if (isNetworkDatabaseType(targetConn.type)) recordLiveQueryOutcome(targetConn.id, { error: errText });
       setExecutionLogs((prev) => [`[${timestamp}] ERROR: ${errText}`, ...prev.slice(0, 40)]);
       throw err;
     }
@@ -209,9 +220,15 @@ export default function App() {
 
   const handleFetchTableData = async (tableName: string, offset = 0): Promise<QueryResult> => {
     const conn = tabConnection ?? activeConnection;
-    return conn && isNetworkDatabaseType(conn.type)
-      ? executeLiveQuery(conn.id, buildLiveTableFetchSql(tableName, conn.type, offset), { offset, batchSize: 1000 })
-      : databaseManager.getTableData(tableName, 1000, offset, conn?.id);
+    if (!conn || !isNetworkDatabaseType(conn.type)) return databaseManager.getTableData(tableName, 1000, offset, conn?.id);
+    try {
+      const res = await executeLiveQuery(conn.id, buildLiveTableFetchSql(tableName, conn.type, offset), { offset, batchSize: 1000 });
+      recordLiveQueryOutcome(conn.id, res);
+      return res;
+    } catch (err: unknown) {
+      recordLiveQueryOutcome(conn.id, { error: err instanceof Error ? err.message : String(err) });
+      throw err;
+    }
   };
 
   const activeDialect = resolveDialect(tabConnection, activeConnection);
@@ -311,24 +328,8 @@ export default function App() {
     openTableTab(createTableConnectionId, tableDef.name);
   };
 
-  const {
-    isRefreshingConns,
-    handleConnectConnection,
-    handleDisconnectConnection,
-    handleDeleteConnection,
-    handleDropObjectClick,
-    handleRefreshConnection,
-    handleRefreshAllConnections,
-    handleExportConnections,
-    handleImportConnections,
-  } = useConnectionActions({
-    connections,
-    activeConnectionId,
-    setConnections,
-    setActiveConnectionId,
-    broadcastConnectionsUpdate,
-    setConfirmModal,
-    onExecuteDdl: handleExecuteQuery,
+  const { isRefreshingConns, handleConnectConnection, handleVerifyConnection, handleDisconnectConnection, handleDeleteConnection, handleDropObjectClick, handleRefreshConnection, handleRefreshAllConnections, handleExportConnections, handleImportConnections } = useConnectionActions({
+    connections, activeConnectionId, setConnections, setActiveConnectionId, broadcastConnectionsUpdate, setConfirmModal, onExecuteDdl: handleExecuteQuery,
     onLogMessage: (msg) => setExecutionLogs((prev) => [msg, ...prev.slice(0, 40)]),
   });
 
@@ -385,6 +386,7 @@ export default function App() {
       onOpenNewConnectionModal={() => setConnectionModal({ open: true, editing: null })}
       onEditConnection={(conn) => setConnectionModal({ open: true, editing: conn })}
       onConnectConnection={handleConnectConnection}
+      onVerifyConnection={handleVerifyConnection}
       onDisconnectConnection={handleDisconnectConnection}
       onRefreshConnection={handleRefreshConnection}
       onRefreshAllConnections={handleRefreshAllConnections}

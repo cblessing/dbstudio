@@ -359,4 +359,102 @@ test.describe('Connection Manager, URI, Security & Import/Export Regression', ()
 
     expect(errors).toEqual([]);
   });
+
+  test('displays solid yellow stale indicator, lazily re-verifies on expand, and reacts to query errors', async ({ page }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+
+    await page.addInitScript(() => {
+      const mockWin = window as Window & {
+        __VSCODE_INITIAL_CONNECTIONS__?: unknown[];
+        __vscodeApi?: { postMessage: (msg: unknown) => void };
+      };
+      mockWin.__VSCODE_INITIAL_CONNECTIONS__ = [
+        {
+          id: 'stale_pg',
+          name: 'Stale PG',
+          type: 'postgres',
+          host: '127.0.0.1',
+          port: 5432,
+          database: 'dbstudio',
+          username: 'postgres',
+          ssl: false,
+          colorBadge: '#336791',
+          status: 'connected',
+          pingMs: 11,
+          lastVerifiedAt: Date.now() - 20 * 60 * 1000,
+          schemas: [{ name: 'public', tables: [], views: [], procedures: [] }],
+        },
+      ];
+      mockWin.__vscodeApi = {
+        postMessage: (raw: unknown) => {
+          const msg = raw as { command?: string; requestId?: string; query?: string; config?: unknown };
+          const reply = (data: unknown) => {
+            setTimeout(() => {
+              window.postMessage(
+                { command: 'rpcResponse', requestId: msg.requestId, ok: true, data },
+                window.location.origin
+              );
+            }, 0);
+          };
+          if (msg.command === 'testLiveConnection') {
+            reply({ success: true, latencyMs: 9, version: 'PostgreSQL 16', message: 'ok' });
+          } else if (msg.command === 'saveLiveConnection') {
+            reply(msg.config);
+          } else if (msg.command === 'introspectLiveSchema') {
+            reply([]);
+          } else if (msg.command === 'executeLiveQuery') {
+            if (msg.query?.includes('SYNTAX_ERR')) {
+              reply({
+                columns: [],
+                rows: [],
+                executionTimeMs: 3,
+                fetchTimeMs: 1,
+                rowCount: 0,
+                query: msg.query,
+                error: 'syntax error at or near "SYNTAX_ERR"',
+              });
+            } else {
+              reply({
+                columns: [],
+                rows: [],
+                executionTimeMs: 5,
+                fetchTimeMs: 1,
+                rowCount: 0,
+                query: msg.query,
+                error: 'connect ECONNREFUSED 127.0.0.1:5432',
+              });
+            }
+          }
+        },
+      };
+    });
+
+    await page.goto('/');
+
+    // 1. Shows solid yellow dot (not pulsing) for 20m-idle live connection
+    const staleDot = page.getByLabel(/Stale PG status: Stale \(last verified 20m ago\)/i);
+    await expect(staleDot).toBeVisible();
+    await expect(staleDot).toHaveClass(/bg-yellow-400/);
+    await expect(staleDot).not.toHaveClass(/animate-pulse/);
+
+    // 2. Expanding stale connection lazily re-verifies it back to Connected (green)
+    await page.getByText('Stale PG').first().click();
+    await expect(page.getByText('public', { exact: true }).first()).toBeVisible();
+    const connectedDot = page.getByLabel(/Stale PG status: Connected/i);
+    await expect(connectedDot).toBeVisible();
+    await expect(connectedDot).toHaveClass(/bg-emerald-400/);
+
+    // 3. SQL syntax error keeps connection Connected; transport error flips it to Disconnected
+    const sqlInput = page.getByRole('textbox', { name: 'SQL Editor' });
+    await sqlInput.fill('SELECT SYNTAX_ERR;');
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    await expect(connectedDot).toBeVisible();
+
+    await sqlInput.fill('SELECT 1;');
+    await page.getByRole('button', { name: 'Execute SQL Query' }).click();
+    await expect(page.getByLabel(/Stale PG status: Disconnected/i)).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
 });

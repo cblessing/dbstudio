@@ -1,6 +1,13 @@
 import React from 'react';
 import { Database, CheckCircle2, Clock } from 'lucide-react';
 import { DatabaseConnection } from '../../types/database';
+import { isConnectionStale } from '../../utils/connectionHealth';
+
+function getStatusBarDotClass(conn: DatabaseConnection): string {
+  if (conn.status === 'connecting') return 'bg-amber-400 animate-pulse';
+  if (conn.status === 'disconnected') return 'bg-zinc-400';
+  return isConnectionStale(conn) ? 'bg-yellow-400' : 'bg-emerald-400';
+}
 
 interface StatusBarProps {
   activeConnection: DatabaseConnection | null;
@@ -33,7 +40,7 @@ export const StatusBar: React.FC<StatusBarProps> = ({
             title="Click to switch or manage database connections"
             aria-label={`Current connection: ${activeConnection.name}`}
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className={`w-2 h-2 rounded-full ${getStatusBarDotClass(activeConnection)}`} />
             <Database className="w-3.5 h-3.5" />
             <span className="font-medium truncate max-w-[200px]">
               {activeConnection.name}

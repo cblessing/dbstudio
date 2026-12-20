@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   DatabaseConnection,
   TableDefinition,
@@ -27,6 +27,7 @@ import {
 } from './NavigatorHeaderRows';
 import { parseImportedConnectionProfiles } from '../../utils/connectionProfiles';
 import { isNetworkDatabaseType } from '../../utils/liveBridge';
+import { isConnectionStale } from '../../utils/connectionHealth';
 import {
   NavigatorExpandedState,
   createEmptyNavigatorState,
@@ -46,6 +47,7 @@ interface DatabaseNavigatorProps extends NavigatorMenuCallbacks {
   onOpenNewConnectionModal: () => void;
   onEditConnection: (conn: DatabaseConnection) => void;
   onConnectConnection?: (id: string) => void | Promise<string | null | void>;
+  onVerifyConnection?: (id: string) => void | Promise<void>;
   onDisconnectConnection?: (id: string) => void;
   onRefreshConnection?: (id: string) => void;
   onRefreshAllConnections?: () => void;
@@ -66,6 +68,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
   onOpenNewConnectionModal,
   onEditConnection,
   onConnectConnection,
+  onVerifyConnection,
   onDisconnectConnection,
   onRefreshConnection,
   onRefreshAllConnections,
@@ -84,6 +87,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
   const [navState, setNavState] = useState<NavigatorExpandedState>(() => loadInitialNavigatorState());
   const [showOracleMaintained, setShowOracleMaintained] = useState(false);
   const [refreshingConnId, setRefreshingConnId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
   const [connectionError, setConnectionError] = useState<{
     connId: string;
     connName: string;
@@ -95,6 +99,11 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
     items: ContextMenuItem[];
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const menuCallbacks: NavigatorMenuCallbacks = {
     onOpenTable,
@@ -118,8 +127,12 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
   };
 
   const toggleConnection = (conn: DatabaseConnection, recursive: boolean) => {
+    const willExpand = !navState.connections[conn.id];
     updateNavState((prev) => toggleConnectionState(prev, conn, recursive));
     onSelectConnection(conn.id);
+    if (willExpand && isConnectionStale(conn, now)) {
+      onVerifyConnection?.(conn.id);
+    }
   };
 
   const toggleSchema = (
@@ -334,6 +347,7 @@ export const DatabaseNavigator: React.FC<DatabaseNavigatorProps> = ({
                   isExpanded={isConnExpanded}
                   isActive={isActive}
                   isRefreshing={refreshingConnId === conn.id}
+                  now={now}
                   onToggleConnection={(e) => toggleConnection(conn, e.altKey)}
                   onContextMenu={(e) => handleConnectionContextMenu(e, conn)}
                   onOpenSqlEditor={() => onOpenSqlEditor(conn.id)}

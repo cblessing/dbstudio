@@ -158,6 +158,7 @@ function buildSavedConnectionRecord(
     status: 'connected',
     pingMs: testStatus?.latencyMs ?? editing?.pingMs ?? 1.2,
     version: editing?.version ?? form.selectedDriver.name,
+    lastVerifiedAt: Date.now(),
     schemas,
   };
 }

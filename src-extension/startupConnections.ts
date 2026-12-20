@@ -35,9 +35,9 @@ export function prepareConnectionsForStartup(connections: any[]): any[] {
       return conn;
     }
     if (conn.status === 'disconnected') {
-      return { ...conn, status: 'disconnected', pingMs: undefined };
+      return { ...conn, status: 'disconnected', pingMs: undefined, lastVerifiedAt: undefined };
     }
-    return { ...conn, status: 'connecting', pingMs: undefined };
+    return { ...conn, status: 'connecting', pingMs: undefined, lastVerifiedAt: undefined };
   });
 }
 
@@ -107,6 +107,7 @@ function buildConnectedFromProbe(conn: Record<string, any>, result: StartupProbe
     status: 'connected',
     pingMs: result.pingMs,
     version: result.version ?? conn.version,
+    lastVerifiedAt: Date.now(),
     schemas,
   };
 }
@@ -122,7 +123,7 @@ export function applyStartupProbeResult(
     }
     changed = true;
     if (!result.connected) {
-      return { ...conn, status: 'disconnected', pingMs: undefined };
+      return { ...conn, status: 'disconnected', pingMs: undefined, lastVerifiedAt: undefined };
     }
     return buildConnectedFromProbe(conn, result);
   });

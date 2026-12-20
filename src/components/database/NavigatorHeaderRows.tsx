@@ -1,6 +1,7 @@
 import React from 'react';
 import { DatabaseConnection } from '../../types/database';
 import { getConsoleActionLabel, supportsErDiagram } from '../../utils/connectionProfiles';
+import { formatElapsedSinceVerified, isConnectionStale } from '../../utils/connectionHealth';
 import {
   ChevronRight,
   ChevronDown,
@@ -179,12 +180,21 @@ function ConnectionPowerButton({
   );
 }
 
-function getConnectionDotProps(conn: DatabaseConnection): { className: string; title: string } {
-  if (conn.status === 'connected') {
-    return { className: 'bg-emerald-400', title: `Connected (${conn.pingMs ?? 1}ms)` };
-  }
+function getConnectionDotProps(
+  conn: DatabaseConnection,
+  now: number
+): { className: string; title: string } {
   if (conn.status === 'connecting') {
     return { className: 'bg-amber-400 animate-pulse', title: 'Connecting...' };
+  }
+  if (conn.status === 'connected') {
+    if (isConnectionStale(conn, now)) {
+      return {
+        className: 'bg-yellow-400',
+        title: `Stale (last verified ${formatElapsedSinceVerified(conn.lastVerifiedAt!, now)})`,
+      };
+    }
+    return { className: 'bg-emerald-400', title: `Connected (${conn.pingMs ?? 1}ms)` };
   }
   return { className: 'bg-zinc-500', title: 'Disconnected' };
 }
@@ -194,6 +204,7 @@ export function ConnectionTreeHeader({
   isExpanded,
   isActive,
   isRefreshing = false,
+  now,
   onToggleConnection,
   onContextMenu,
   onOpenSqlEditor,
@@ -206,6 +217,7 @@ export function ConnectionTreeHeader({
   isExpanded: boolean;
   isActive: boolean;
   isRefreshing?: boolean;
+  now: number;
   onToggleConnection: (e: React.MouseEvent) => void;
   onContextMenu: (e: React.MouseEvent) => void;
   onOpenSqlEditor: () => void;
@@ -215,7 +227,7 @@ export function ConnectionTreeHeader({
   onDeleteConnection: () => void;
 }) {
   const consoleLabel = getConsoleActionLabel(conn.type);
-  const dot = getConnectionDotProps(conn);
+  const dot = getConnectionDotProps(conn, now);
   const isConnecting = conn.status === 'connecting';
 
   return (

@@ -99,6 +99,26 @@ export function useConnectionActions({
     return null;
   };
 
+  const handleVerifyConnection = async (connId: string) => {
+    const conn = connections.find((c) => c.id === connId);
+    if (!conn || conn.status === 'connecting') return;
+    setConnections((prev) =>
+      prev.map((c) => (c.id === connId ? { ...c, status: 'connecting' } : c))
+    );
+    const { connection, error } = await connectConnectionProfile(conn);
+    setConnections((prev) => {
+      const next = prev.map((c) => (c.id === connId ? connection : c));
+      broadcastConnectionsUpdate(next);
+      return next;
+    });
+    const ts = new Date().toLocaleTimeString();
+    onLogMessage?.(
+      error
+        ? `[${ts}] Connection "${conn.name}" is unreachable: ${error}`
+        : `[${ts}] Re-verified "${conn.name}" (${connection.pingMs ?? 1}ms).`
+    );
+  };
+
   const handleRefreshConnection = async (connId: string) => {
     const conn = connections.find((c) => c.id === connId);
     const updated = conn ? await refreshLiveConnectionSchema(conn) : null;
@@ -166,6 +186,7 @@ export function useConnectionActions({
   return {
     isRefreshingConns,
     handleConnectConnection,
+    handleVerifyConnection,
     handleDisconnectConnection,
     handleDeleteConnection,
     handleDropObjectClick,

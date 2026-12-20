@@ -105,6 +105,7 @@ export interface DatabaseConnection {
   schemas: SchemaDefinition[];
   pingMs?: number;
   version?: string;
+  lastVerifiedAt?: number;
 }
 
 export interface QueryResult {

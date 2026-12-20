@@ -2,6 +2,14 @@
 
 All notable changes to **Database Studio** will be documented in this file.
 
+## [1.5.3] - Pre-Release
+
+### Added
+- **Reactive Live-Connection Status & Stale Indicator**:
+  - Live database connections now update reactively on every query, table fetch, and schema refresh: successful operations (and server-side SQL errors) refresh `lastVerifiedAt` and keep the dot green, while transport/network/auth errors immediately mark the connection **`disconnected`**.
+  - Added a solid **yellow `stale` indicator** (without pulsing) in both the Database Navigator and Status Bar when a connected network database has not been verified for **15 minutes**, keeping the tree expanded.
+  - Expanding a collapsed stale connection lazily re-verifies it quietly in the background without popping intrusive error dialogs.
+
 ## [1.5.2] - Pre-Release
 
 ### Fixed

@@ -13,6 +13,7 @@ import {
   saveLiveConnection,
   testLiveConnection,
 } from './liveBridge';
+import { isConnectionTransportError } from './connectionHealth';
 
 const NOSQL_TYPES: ReadonlySet<DatabaseType> = new Set<DatabaseType>(['mongodb', 'redis']);
 const VALID_TYPES: ReadonlySet<string> = new Set(DATABASE_DRIVERS.map((d) => d.id));
@@ -171,14 +172,19 @@ export async function refreshLiveConnectionSchema(
   conn: DatabaseConnection
 ): Promise<DatabaseConnection | null> {
   if (!isNetworkDatabaseType(conn.type)) return null;
-  const liveTables = await introspectLiveSchema(conn.id).catch(() => null);
-  if (!liveTables) return null;
-  const fallbackName = conn.schemas[0]?.name ?? defaultSchemaName(conn.type);
-  return {
-    ...conn,
-    status: 'connected',
-    schemas: groupTablesIntoSchemas(liveTables, fallbackName, conn.schemas),
-  };
+  try {
+    const liveTables = await introspectLiveSchema(conn.id);
+    const fallbackName = conn.schemas[0]?.name ?? defaultSchemaName(conn.type);
+    return {
+      ...conn,
+      status: 'connected',
+      lastVerifiedAt: Date.now(),
+      schemas: groupTablesIntoSchemas(liveTables, fallbackName, conn.schemas),
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return isConnectionTransportError(msg) ? disconnectConnectionProfile(conn) : null;
+  }
 }
 
 function toLiveConnectionPayload(conn: DatabaseConnection) {
@@ -196,7 +202,7 @@ function toLiveConnectionPayload(conn: DatabaseConnection) {
 }
 
 export function disconnectConnectionProfile(conn: DatabaseConnection): DatabaseConnection {
-  return { ...conn, status: 'disconnected', pingMs: undefined };
+  return { ...conn, status: 'disconnected', pingMs: undefined, lastVerifiedAt: undefined };
 }
 
 function buildConnectedLiveProfile(
@@ -211,6 +217,7 @@ function buildConnectedLiveProfile(
     status: 'connected',
     pingMs: Math.max(1, Math.round(latencyMs)),
     version: version ?? conn.version,
+    lastVerifiedAt: Date.now(),
     schemas: liveTables
       ? groupTablesIntoSchemas(liveTables, fallbackName, conn.schemas)
       : conn.schemas,
@@ -250,7 +257,14 @@ export async function connectConnectionProfile(
     return { connection: { ...conn, status: 'connected', pingMs: conn.pingMs ?? 1 } };
   }
   if (!isVsCodeWebview()) {
-    return { connection: { ...conn, status: 'connected', pingMs: conn.pingMs ?? 12 } };
+    return {
+      connection: {
+        ...conn,
+        status: 'connected',
+        pingMs: conn.pingMs ?? 12,
+        lastVerifiedAt: Date.now(),
+      },
+    };
   }
   return connectLiveInVsCode(conn);
 }

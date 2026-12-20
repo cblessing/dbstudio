@@ -96,10 +96,10 @@ test('prepareConnectionsForStartup resets stale live connections to connecting a
   assert.equal(out[0], null);
   assert.equal(out[1], 'invalid');
   assert.deepEqual(out[2], { id: 'sqlite1', type: 'sqlite', status: 'connected', pingMs: 1 });
-  assert.deepEqual(out[3], { id: 'mssql1', type: 'sqlserver', status: 'connecting', pingMs: undefined });
-  assert.deepEqual(out[4], { id: 'pg1', type: 'postgres', status: 'connecting', pingMs: undefined });
-  assert.deepEqual(out[5], { id: 'mysql1', type: 'mysql', status: 'connecting', pingMs: undefined });
-  assert.deepEqual(out[6], { id: 'redis1', type: 'redis', status: 'disconnected', pingMs: undefined });
+  assert.deepEqual(out[3], { id: 'mssql1', type: 'sqlserver', status: 'connecting', pingMs: undefined, lastVerifiedAt: undefined });
+  assert.deepEqual(out[4], { id: 'pg1', type: 'postgres', status: 'connecting', pingMs: undefined, lastVerifiedAt: undefined });
+  assert.deepEqual(out[5], { id: 'mysql1', type: 'mysql', status: 'connecting', pingMs: undefined, lastVerifiedAt: undefined });
+  assert.deepEqual(out[6], { id: 'redis1', type: 'redis', status: 'disconnected', pingMs: undefined, lastVerifiedAt: undefined });
 });
 
 test('groupLiveTablesIntoSchemas handles empty lists, sorting, fallback names, and preserved objects', () => {
@@ -171,6 +171,7 @@ test('applyStartupProbeResult transitions connecting connections and ignores sta
   assert.equal(okWithTables.connections[1].status, 'connected');
   assert.equal(okWithTables.connections[1].pingMs, 15);
   assert.equal(okWithTables.connections[1].version, 'SQL Server 2022');
+  assert.equal(typeof okWithTables.connections[1].lastVerifiedAt, 'number');
   assert.equal(okWithTables.connections[1].schemas[0].name, 'dbo');
   assert.equal(okWithTables.connections[1].schemas[0].tables[0].name, 'Customers');
 
@@ -207,6 +208,7 @@ test('applyStartupProbeResult transitions connecting connections and ignores sta
   assert.equal(failed.changed, true);
   assert.equal(failed.connections[1].status, 'disconnected');
   assert.equal(failed.connections[1].pingMs, undefined);
+  assert.equal(failed.connections[1].lastVerifiedAt, undefined);
 
   // Stale probe after manual disconnect is ignored
   const stale = applyStartupProbeResult(initial, { id: 'c_manual', connected: true, pingMs: 2 });
